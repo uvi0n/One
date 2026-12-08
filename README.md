@@ -6,8 +6,9 @@
 
 **Музыка, быстрые действия и виджеты в одном островке наверху экрана.**
 
-[<img src="docs/brand/download-source.svg" width="236" alt="Скачать исходники One ZIP">](https://github.com/uvi0n/One/archive/refs/heads/main.zip)
-[<img src="docs/brand/releases.svg" width="210" alt="Версии One на GitHub">](https://github.com/uvi0n/One/releases)
+[<img src="docs/brand/releases.svg" width="240" alt="Версии One на GitHub">](https://github.com/uvi0n/One/releases)
+
+[<img src="docs/brand/download-source.svg" width="200" alt="Скачать исходники One ZIP">](https://github.com/uvi0n/One/archive/refs/heads/main.zip)
 
 Windows 10 / 11 · x64 · WPF / .NET 10 · [MIT](LICENSE)
 
