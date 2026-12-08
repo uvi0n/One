@@ -60,7 +60,7 @@ internal sealed class MixHeadphoneClient
     }
     internal MixHeadphoneClient(string? pipeName) => _pipeName = pipeName;
 
-    internal sealed record App(string Name, int HeadphonesLevel, bool HeadphonesAvailable, bool Split, bool Pending, int? DesktopLevel);
+    internal sealed record App(string Name, int HeadphonesLevel, bool HeadphonesAvailable, bool Split, bool Pending, int? DesktopLevel, bool Adjustable, bool Signal);
 
     private static string? PipeName(string nonce)
     {
@@ -76,17 +76,17 @@ internal sealed class MixHeadphoneClient
     internal static bool IsAppName(string name) =>
         name.Length is > 0 and <= 100 && name.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.' or ' ' or '+' or '(' or ')');
 
-    internal async Task<IReadOnlyDictionary<string, App>?> ListAsync()
+    internal async Task<IReadOnlyDictionary<string, App>?> ListAsync(bool meter = false)
     {
         EnsureBundledEngine();
-        var reply = await ExchangeAsync("LIST").ConfigureAwait(false);
+        var reply = await ExchangeAsync(meter ? "LIST\tMETER" : "LIST").ConfigureAwait(false);
         if (reply != null) UnavailableReason = null;
         return reply == null ? null : ParseSnapshot(reply);
     }
 
     internal async Task<bool> SetAsync(string name, bool headphones, int percent)
     {
-        if (!IsAppName(name) || percent is < 0 or > 100) return false;
+        if (!IsAppName(name) || percent < 0 || percent > (headphones ? MixerFaderCurve.MaxPercent : 100)) return false;
         string command = (headphones ? "HEAD\t" : "PC\t") + name + "\t" + percent.ToString(CultureInfo.InvariantCulture);
         return await ExchangeAsync(command).ConfigureAwait(false) == "OK\n";
     }
@@ -102,15 +102,15 @@ internal sealed class MixHeadphoneClient
             var f = lines[i].Split('\t');
             if (f.Length != 4 || !IsAppName(f[0]) ||
                 !int.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out var ear) || ear is < 0 or > 1600 ||
-                !int.TryParse(f[2], NumberStyles.None, CultureInfo.InvariantCulture, out var flags) || flags is < 0 or > 7)
+                !int.TryParse(f[2], NumberStyles.None, CultureInfo.InvariantCulture, out var flags) || flags is < 0 or > 31)
                 return null;
             int? pc = null;
             if (f[3] != "-")
             {
-                if (!int.TryParse(f[3], NumberStyles.None, CultureInfo.InvariantCulture, out var v) || v is < 0 or > 1600) return null;
+                if (!int.TryParse(f[3], NumberStyles.None, CultureInfo.InvariantCulture, out var v) || v is < 0 or > 100) return null;
                 pc = v;
             }
-            if (!result.TryAdd(f[0], new App(f[0], ear, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, pc)))
+            if (!result.TryAdd(f[0], new App(f[0], ear, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, pc, (flags & 8) != 0, (flags & 16) != 0)))
                 return null; // basename ambiguity may never target a different process
         }
         return result;

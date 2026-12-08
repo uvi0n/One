@@ -58,6 +58,50 @@ public sealed class BlinkShareTests
     public void OnlyAcceptsExpectedPublicCapabilityLink(string pattern, bool expected) =>
         Assert.Equal(expected, BlinkShare.ValidPublicLink(pattern.Replace("{key}", new string('a', 64))));
 
+    [Theory]
+    [InlineData("test.lhr.life", true)]
+    [InlineData("test.app.lhr.life", true)]
+    [InlineData("test.trycloudflare.com", false)]
+    [InlineData("test.lhr.life.example", false)]
+    public void BackupProviderChecksTheExactPublicHost(string host, bool expected) =>
+        Assert.Equal(expected, BlinkShare.ValidPublicLink("https://" + host + "/" + new string('a', 64) + "/", backup: true));
+
+    [Fact]
+    public async Task BeforeReadyAnUnavailablePrimaryFallsBackOnce()
+    {
+        var calls = new List<(bool Backup, TimeSpan Deadline)>();
+        await BlinkShare.RunWithFallback((backup, deadline, ready) =>
+        {
+            calls.Add((backup, deadline));
+            if (!backup) return Task.FromException(new TimeoutException());
+            ready();
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+        Assert.Equal(new[] { (false, TimeSpan.FromSeconds(8)), (true, TimeSpan.FromSeconds(15)) }, calls);
+    }
+
+    [Fact]
+    public async Task NeverSwitchesProviderAfterAWorkingLinkOrUserCancellation()
+    {
+        var calls = 0;
+        await Assert.ThrowsAsync<IOException>(() => BlinkShare.RunWithFallback((_, _, ready) =>
+        {
+            calls++;
+            ready();
+            return Task.FromException(new IOException());
+        }, CancellationToken.None));
+        Assert.Equal(1, calls);
+        using var cts = new CancellationTokenSource();
+        calls = 0;
+        await Assert.ThrowsAsync<TimeoutException>(() => BlinkShare.RunWithFallback((_, _, _) =>
+        {
+            calls++;
+            cts.Cancel();
+            return Task.FromException(new TimeoutException());
+        }, cts.Token));
+        Assert.Equal(1, calls);
+    }
+
     private sealed class TempDir(string root) : IDisposable
     {
         public string Root { get; } = root;

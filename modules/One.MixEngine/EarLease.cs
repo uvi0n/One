@@ -60,9 +60,11 @@ internal sealed class EarLease : System.IDisposable {
    }
   }catch{Dispose();throw;}
  }
+ internal string EndpointId {
+  get { string raw=destination.Substring(@"\\?\SWD#MMDEVAPI#".Length); return raw.Substring(0,raw.LastIndexOf('#')); }
+ }
  public bool WaitAlternate(uint p, string hp) {
-  string raw=destination.Substring(@"\\?\SWD#MMDEVAPI#".Length);
-  raw=raw.Substring(0,raw.LastIndexOf('#'));
+  string raw=EndpointId;
   for(int tries=0;tries<18;tries++){
    if(WindowsMix.ActiveOn(p,raw)&&!WindowsMix.ActiveOn(p,hp))return true;
    System.Threading.Thread.Sleep(120);

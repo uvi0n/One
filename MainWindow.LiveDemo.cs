@@ -206,12 +206,12 @@ public partial class MainWindow
                 break;
             case "caps":    // caps on · caps off: the Caps Lock notice
                 ShowKeyPill("", arg == "on" ? L.T("Caps Lock включён") : L.T("Caps Lock выключен"), null,
-                            arg == "on" ? Color.FromRgb(0xFF, 0x9F, 0x0A) : null);
+                            arg == "on" ? Color.FromRgb(0xFF, 0x9F, 0x0A) : null, kind: "caps");
                 break;
             case "layout":  // layout EN English: the keyboard layout notice
             {
                 var lp = arg.Split(' ', 2);
-                ShowKeyPill("", lp[0], lp.Length > 1 ? lp[1] : null, null);
+                ShowKeyPill("", lp[0], lp.Length > 1 ? lp[1] : null, null, kind: "layout");
                 break;
             }
             case "hide":    // hide on · hide off: as if a program from "Hide over programs" came to the front

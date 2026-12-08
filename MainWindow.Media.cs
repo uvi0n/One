@@ -69,6 +69,7 @@ public partial class MainWindow
         }
         else _pausedSince = null;
         bool wasPlaying = _lastMedia?.IsPlaying == true;
+        var previousDuration = _lastMedia?.Duration ?? TimeSpan.Zero;
         _lastMedia = m;
         bool playing = m?.IsPlaying == true;
         bool hasTrack = m != null && (m.Title.Length > 0 || m.Artist.Length > 0);
@@ -129,20 +130,24 @@ public partial class MainWindow
                 PulseGlow(_albumColor ?? Color.FromRgb(0x30, 0xD1, 0x58));
             }
             _lyricsKey = key;
+            _lyricsGeneration++;
+            _lyricsRetried = false;
+            _lyricsForSeconds = null;
+            _lyricsLoaded = "";
             _currentLyrics = null;
             _lyricIndex = int.MinValue;
             ShowLyrics(false, hasTrack ? L.T("Ищу слова…") : L.T("Здесь появятся слова песни"));
             if (_demoMedia != null) { _currentLyrics = DemoLyrics; _lyricsLoaded = key; ShowLyrics(true, ""); }
             else if (hasTrack && _player.Radio && MediaService.IsOwn(m!.AppId)) ShowLyrics(false, L.T("Радио: слов нет"));
-            else if (hasTrack) _ = LoadLyricsAsync(m!, key);
+            else if (hasTrack) _ = LoadLyricsAsync(m!, key, previousDuration);
             if (_mode == Mode.Expanded && TabMusic.IsChecked == true) RefreshVolume();
         }
         else if (hasTrack && _demoMedia == null && _lyricsLoaded == key && _lyricsForSeconds is { } asked
-                 && m!.Duration > TimeSpan.Zero && Math.Abs(m.Duration.TotalSeconds - asked) > 2 && _lyricsRetried != key)
+                 && NeedsLyricsDurationRetry(asked, m!.Duration.TotalSeconds) && !_lyricsRetried)
         {
             // the player told the song's length only after the words were looked up (the length then was the song
             // before's): the words found for that length may be another version's, timed for another recording
-            _lyricsRetried = key;
+            _lyricsRetried = true;
             Log.Write($"lyrics: looked up for {asked:0} s, the song is {m.Duration.TotalSeconds:0} s: again");
             _ = LoadLyricsAsync(m, key);
         }
@@ -236,42 +241,80 @@ public partial class MainWindow
 
     // ------------------------------------------------------------------ volume
 
+    private string? _musicVolumeSource;
+    private long _musicVolumeWriteAt;
+
     private void RefreshVolume()
     {
+        if (VolumeSlider.IsDragging) return;
         var app = _lastMedia?.AppId ?? "";
-        var (vol, perApp) = _audio.GetVolume(app);
+        var level = _demoMedia != null ? (int?)Math.Round(VolumeSlider.Value * 100) : _audio.MusicVolume(app);
+        _musicVolumeSource = level.HasValue ? app : null;
         _volumeUpdating = true;
-        VolumeSlider.Value = vol;
-        _volumeUpdating = false;
-        VolumeLabel.Text = perApp && _lastMedia != null
-            ? $"{_lastMedia.SourceApp} · {Math.Round(vol * 100)}%"
-            : L.F("Общая · {0}%", Math.Round(vol * 100));
+        try
+        {
+            VolumeSlider.IsEnabled = level.HasValue;
+            if (level.HasValue) VolumeSlider.Value = level.Value / 100.0;
+            VolumeSlider.ToolTip = level.HasValue ? null : L.T("Нет активного аудиоплеера.");
+            VolumeLabel.Text = level.HasValue ? $"{_lastMedia?.SourceApp} · {level}%" : "—";
+        }
+        finally { _volumeUpdating = false; }
     }
 
-    private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) =>
+        WriteMusicVolume(e.NewValue, final: !VolumeSlider.IsDragging);
+
+    private void VolumeSlider_Released(double value) => WriteMusicVolume(value, final: true);
+
+    private void WriteMusicVolume(double value, bool final)
     {
-        if (_volumeUpdating || !IsLoaded) return;
-        var app = _lastMedia?.AppId ?? "";
-        _audio.SetVolume(app, (float)e.NewValue);
-        var (_, perApp) = _audio.GetVolume(app);
-        VolumeLabel.Text = (perApp && _lastMedia != null ? _lastMedia.SourceApp : L.T("Общая")) + $" · {Math.Round(e.NewValue * 100)}%";
+        if (_volumeUpdating || !IsLoaded || _demoMedia != null || _musicVolumeSource == null ||
+            !string.Equals(_musicVolumeSource, _lastMedia?.AppId, StringComparison.OrdinalIgnoreCase)) return;
+        int level = (int)Math.Round(value * 100);
+        VolumeLabel.Text = $"{_lastMedia?.SourceApp} · {level}%";
+        if (!final && Environment.TickCount64 < _musicVolumeWriteAt) return;
+        _musicVolumeWriteAt = Environment.TickCount64 + 80;
+        var applied = _audio.MusicVolume(_musicVolumeSource, level);
+        if (final && applied != level) RefreshVolume();
     }
 
     // ------------------------------------------------------------------ lyrics
 
     /// <summary>The length the shown words were looked up for, and the song looked up again once already.</summary>
     private double? _lyricsForSeconds;
-    private string? _lyricsRetried;
+    private bool _lyricsRetried;
+    private long _lyricsGeneration;
 
-    private async Task LoadLyricsAsync(MediaSnapshot track, string key)
+    internal static bool NeedsLyricsDurationRetry(double asked, double current) =>
+        current > 0 && (asked <= 0 || Math.Abs(current - asked) > 2);
+
+    private async Task LoadLyricsAsync(MediaSnapshot track, string key, TimeSpan previousDuration = default)
     {
-        await Task.Delay(400); // duration often arrives a moment after the title
-        if (key != _lyricsKey) return;
-        var duration = _lastMedia?.Duration ?? track.Duration;
-        _lyricsForSeconds = duration > TimeSpan.Zero ? duration.TotalSeconds : null;
-
-        var lyrics = await _lyrics.GetAsync(track.Artist, track.Title, duration, _lastMedia?.Album ?? track.Album);
-        if (key != _lyricsKey) return;
+        var generation = _lyricsGeneration;
+        bool IsCurrent() => generation == _lyricsGeneration && key == _lyricsKey;
+        await Task.Delay(400);
+        if (!IsCurrent()) return;
+        var media = _lastMedia ?? track;
+        // A new Spotify title can arrive before its timeline. Give it a short,
+        // bounded chance to catch up before querying the lyrics providers.
+        for (int i = 0; i < 4 && (media.Duration <= TimeSpan.Zero ||
+             (previousDuration > TimeSpan.Zero && Math.Abs((media.Duration - previousDuration).TotalSeconds) < 0.1)); i++)
+        {
+            await Task.Delay(250);
+            if (!IsCurrent()) return;
+            media = _lastMedia ?? track;
+        }
+        _lyricsForSeconds = Math.Max(0, media.Duration.TotalSeconds);
+        var lyrics = await _lyrics.GetAsync(track.Artist, track.Title, media.Duration, media.Album);
+        if (!IsCurrent()) return;
+        if (!_lyricsRetried && _lastMedia is { } updated &&
+            NeedsLyricsDurationRetry(media.Duration.TotalSeconds, updated.Duration.TotalSeconds))
+        {
+            _lyricsRetried = true;
+            _lyricsForSeconds = updated.Duration.TotalSeconds;
+            lyrics = await _lyrics.GetAsync(updated.Artist, updated.Title, updated.Duration, updated.Album);
+            if (!IsCurrent()) return;
+        }
 
         _currentLyrics = lyrics;
         _lyricsLoaded = key;
@@ -280,8 +323,11 @@ public partial class MainWindow
         UpdateLyricLine();
     }
 
+    private DynamicIsland.Views.LyricsRise? _lyricsRise;
+
     private void ShowLyrics(bool show, string emptyText)
     {
+        if (!show) _lyricsRise?.Stop();
         if (LyricsPanel.ContextMenu == null) LyricsPanel.ContextMenu = LyricsShiftMenu();
         LyricsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         LyricsEmpty.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
@@ -342,11 +388,13 @@ public partial class MainWindow
         if (Settings.ReadOnly || _demoMedia != null) { if (_lastMedia != null) _lastMedia = _lastMedia with { Position = to, PositionUpdatedAt = DateTimeOffset.Now }; }
         else _ = _media.Seek(to);
         _lyricsClock.Seeked(to, System.Diagnostics.Stopwatch.GetTimestamp());
-        UpdateLyricLine();
+        UpdateLyricLine(animate: false);
         TickMusicLyrics();
     }
 
-    private void UpdateLyricLine()
+    private void UpdateLyricLine() => UpdateLyricLine(animate: true);
+
+    private void UpdateLyricLine(bool animate)
     {
         var lyrics = _currentLyrics;
         var m = _lastMedia;
@@ -364,7 +412,8 @@ public partial class MainWindow
 
         if (lyrics.Synced) Karaoke.Sync(at, m.IsPlaying);
         if (index == _lyricIndex) return;
-        bool forward = index > _lyricIndex && _lyricIndex != int.MinValue;
+        bool forward = animate && m.IsPlaying && LyricsPanel.IsVisible && !Motion.Reduced &&
+            _lyricIndex >= 0 && index == _lyricIndex + 1;
         _lyricIndex = index;
 
         // the folded island: the new line springs in, and the island springs to its width at that very moment
@@ -383,17 +432,10 @@ public partial class MainWindow
 
         string Line(int i) => i >= 0 && i < lines.Count ? (lines[i].Text.Length > 0 ? lines[i].Text : "♪") : "";
 
-        LyricPrev.Text = Line(index - 1);
-        LyricCur.Text = index < 0 ? "♪" : Line(index);
-        LyricNext.Text = Line(index + 1);
-        LyricNext2.Text = Line(index + 2);
-
-        if (forward)
-        {
-            var dur = TimeSpan.FromMilliseconds(260);
-            LyricCur.BeginAnimation(OpacityProperty, new DoubleAnimation(0.15, 1, dur));
-            LyricCurShift.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(10, 0, dur) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-        }
+        double intervalMs = lyrics.Synced && index >= 0 && index + 1 < lines.Count
+            ? (lines[index + 1].Time - lines[index].Time).TotalMilliseconds : double.PositiveInfinity;
+        _lyricsRise ??= new(LyricsViewport, LyricDeparting, LyricPrev, LyricCur, LyricNext, LyricNext2);
+        _lyricsRise.Set([Line(index - 1), index < 0 ? "♪" : Line(index), Line(index + 1), Line(index + 2)],
+            forward ? DynamicIsland.Views.LyricsRise.Duration(intervalMs, _settings.LyricsMotionMs) : TimeSpan.Zero);
     }
 }

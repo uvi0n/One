@@ -21,12 +21,22 @@ public sealed class MixHeadphoneClientTests
         Assert.True(entries["Brave"].Pending);
     }
 
+    [Fact]
+    public void SnapshotReportsSignalAndAdjustabilityIndependently()
+    {
+        var apps = MixHeadphoneClient.ParseSnapshot("OK\nSpotify\t1600\t27\t-\nQuiet\t100\t8\t-\n");
+        Assert.True(apps!["Spotify"].Signal);
+        Assert.True(apps["Spotify"].Adjustable);
+        Assert.True(apps["Quiet"].Adjustable);
+        Assert.False(apps["Quiet"].Signal);
+    }
+
     [Theory]
     [InlineData("OK\nSpotify\t40\t1\t-\nspotify\t40\t1\t-\n")]
     [InlineData("OK\nSpotify\t40\t1\t-")]
     [InlineData("OK\n..\\Spotify\t40\t1\t-\n")]
     [InlineData("OK\nSpotify\t-1\t1\t-\n")]
-    [InlineData("OK\nSpotify\t100\t8\t-\n")]
+    [InlineData("OK\nSpotify\t100\t32\t-\n")]
     [InlineData("OK\nSpotify\t100\t1\t1601\n")]
     public void RejectsMalformedOrAmbiguousSnapshots(string snapshot) =>
         Assert.Null(MixHeadphoneClient.ParseSnapshot(snapshot));
@@ -39,9 +49,9 @@ public sealed class MixHeadphoneClientTests
         var request = RunOneRequest();
         var client = new MixHeadphoneClient(name);
         Assert.False(await client.SetAsync(@"..\spotify.exe", true, 80));
-        Assert.False(await client.SetAsync("Spotify", true, 101));
-        Assert.True(await client.SetAsync("Spotify", true, 65));
-        Assert.Equal("HEAD\tSpotify\t65", await request.WaitAsync(stop.Token));
+        Assert.False(await client.SetAsync("Spotify", true, 1601));
+        Assert.True(await client.SetAsync("Spotify", true, 1600));
+        Assert.Equal("HEAD\tSpotify\t1600", await request.WaitAsync(stop.Token));
 
         async Task<string?> RunOneRequest()
         {

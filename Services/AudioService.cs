@@ -127,6 +127,61 @@ public sealed class AudioService
                   .ToList();
     }
 
+    // The current player can be routed to a different device from the Windows default.
+    // Never use the main device's volume as a fallback for a music-only control.
+    internal int? MusicVolume(string appId, int? requested = null)
+    {
+        if (string.IsNullOrWhiteSpace(appId)) return null;
+        int? applied = null;
+        int bestRank = 0;
+        var seen = new Dictionary<int, int>();
+        try
+        {
+            foreach (var endpoint in _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            using (endpoint)
+            {
+                try
+                {
+                    var sessions = endpoint.AudioSessionManager.Sessions;
+                    for (int i = 0; i < Math.Min(256, sessions.Count); i++)
+                    using (var session = sessions[i])
+                    {
+                        try
+                        {
+                            if (session.IsSystemSoundsSession || (int)session.State == 2) continue;
+                            int pid = (int)session.GetProcessID;
+                            if (pid == 0 || pid == Environment.ProcessId) continue;
+                            if (!seen.TryGetValue(pid, out int score))
+                            {
+                                using var process = Process.GetProcessById(pid);
+                                score = AudioMatch.MusicScore(appId, process.ProcessName, Native.PackageFamilyOf(pid));
+                                seen[pid] = score;
+                            }
+                            if (score == 0) continue;
+                            var volume = session.SimpleAudioVolume;
+                            if (requested is int level)
+                            {
+                                volume.Volume = Math.Clamp(level, 0, 100) / 100f;
+                                if (level > 0 && volume.Mute) volume.Mute = false;
+                            }
+                            int actual = volume.Mute ? 0 : (int)Math.Round(volume.Volume * 100);
+                            int rank = score + ((int)session.State == 1 ? 1000 : 0);
+                            if (rank > bestRank || rank == bestRank && actual > applied.GetValueOrDefault())
+                            {
+                                applied = actual;
+                                bestRank = rank;
+                            }
+                        }
+                        catch { /* An audio session ended or became unavailable. */ }
+                    }
+                }
+                catch { /* An endpoint disconnected. */ }
+            }
+        }
+        catch (Exception ex) { Log.Error("audio: player volume", ex); }
+        return applied;
+    }
+
     public (float Volume, bool PerApp) GetVolume(string appId)
     {
         try
@@ -226,7 +281,7 @@ public sealed class AudioService
         get { try { return Mic?.AudioMeterInformation.MasterPeakValue ?? 0; } catch { return 0; } }
     }
 
-    public sealed record AppSound(string Name, float Volume, bool Muted);
+    public sealed record AppSound(string Name, float Volume, bool Muted, bool Signal = false, bool Adjustable = true);
 
     private IEnumerable<(string Name, AudioSessionControl Session)> LiveSessions()
     {
@@ -260,16 +315,34 @@ public sealed class AudioService
     }
 
     /// <summary>Programs with their own sound right now (one row per program, at most eight).</summary>
-    public List<AppSound> AppSounds()
+    public List<AppSound> AppSounds(bool meter = false, int limit = 8, bool checkAdjustable = false)
     {
         var result = new List<AppSound>();
         try
         {
             foreach (var (name, s) in LiveSessions())
             {
-                if (result.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
-                result.Add(new AppSound(name, s.SimpleAudioVolume.Volume, s.SimpleAudioVolume.Mute));
-                if (result.Count >= 8) break;
+                bool signal = false, adjustable = !checkAdjustable;
+                if (meter)
+                    try { signal = s.AudioMeterInformation.MasterPeakValue > 0.00015f; } catch { }
+                if (checkAdjustable)
+                    try
+                    {
+                        using var process = Process.GetProcessById((int)s.GetProcessID);
+                        adjustable = !string.IsNullOrEmpty(process.MainModule?.FileName);
+                    }
+                    catch { }
+                int index = result.FindIndex(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (index >= 0)
+                {
+                    var existing = result[index];
+                    if (signal && !existing.Signal || adjustable && !existing.Adjustable)
+                        result[index] = existing with { Signal = signal || existing.Signal, Adjustable = adjustable || existing.Adjustable };
+                    continue;
+                }
+                if (result.Count >= limit) continue;
+                result.Add(new AppSound(name, s.SimpleAudioVolume.Volume, s.SimpleAudioVolume.Mute, signal, adjustable));
+                if (!meter && result.Count >= limit) break;
             }
         }
         catch (Exception ex) { Log.Error("audio: app sounds", ex); }

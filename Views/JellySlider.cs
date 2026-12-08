@@ -33,6 +33,8 @@ public sealed class JellySlider : Slider
     private readonly S _x, _dx, _dy, _ds, _ps;
     private bool _dragging, _hover, _lifted, _ticking, _setting;
     private TimeSpan _lastFrame;
+    internal bool UseMixerScale { get; set; }
+    private bool _unityHeld;
 
     /// <summary>The scale under the track: a mark every 5 %, a taller one with a number every 25 %.</summary>
     public bool ShowScale { get; set; }
@@ -72,7 +74,14 @@ public sealed class JellySlider : Slider
 
     private double W => Math.Max(ActualWidth, 2 * R + 1);
     private double Span => Math.Max(W - 2 * R, 1);
-    private double Ratio => Maximum > Minimum ? Math.Clamp((Value - Minimum) / (Maximum - Minimum), 0, 1) : 0;
+    private double Ratio => UseMixerScale ? MixerFaderCurve.ToTrack(Value, Maximum) :
+        Maximum > Minimum ? Math.Clamp((Value - Minimum) / (Maximum - Minimum), 0, 1) : 0;
+
+    protected override void OnMaximumChanged(double oldMaximum, double newMaximum)
+    {
+        base.OnMaximumChanged(oldMaximum, newMaximum);
+        if (UseMixerScale && _x != null) Place(snap: true);
+    }
     private double ToX(double ratio) => R + ratio * Span;
     private double ToRatio(double x) => Math.Clamp((x - R) / Span, 0, 1);
     private static double Rubber(double x, double min, double max, double d = 18) =>
@@ -114,7 +123,10 @@ public sealed class JellySlider : Slider
     /// <summary>The value for a thumb position, snapped to ticks when the slider asks for it.</summary>
     private void SetFromX(double x)
     {
-        double v = Minimum + ToRatio(x) * (Maximum - Minimum);
+        double p = ToRatio(x);
+        double v = UseMixerScale ? MixerFaderCurve.FromPointer(p, Span, Maximum, ref _unityHeld)
+            : Minimum + p * (Maximum - Minimum);
+        if (UseMixerScale && _unityHeld) _x.T = ToX(MixerFaderCurve.ToTrack(100, Maximum));
         if (IsSnapToTickEnabled && TickFrequency > 0) v = Minimum + Math.Round((v - Minimum) / TickFrequency) * TickFrequency;
         _setting = true;
         try { Value = Math.Clamp(v, Minimum, Maximum); }
@@ -142,6 +154,7 @@ public sealed class JellySlider : Slider
 
     private void Press(double x)
     {
+        _unityHeld = false;
         _dragging = true;
         _x.Tune(Follow);
         _x.T = Rubber(x, R, W - R);
@@ -164,6 +177,7 @@ public sealed class JellySlider : Slider
         _x.Tune(Rebound);
         _x.T = Math.Clamp(_x.T, R, W - R);
         SetFromX(_x.T);
+        _unityHeld = false;
         Sync();
         Released?.Invoke(Value);
     }
@@ -255,6 +269,24 @@ public sealed class JellySlider : Slider
         }
     }
 
+    // Keep the drop within the goo geometry's join range even when the slower spring
+    // overshoots after a wide, fast drag. This only constrains the drawing, not the fader.
+    internal static Point TetherDrop(Point thumb, double thumbRadius, Point drop, double dropRadius)
+    {
+        var offset = drop - thumb;
+        const double softStart = 12, softReach = 12;
+        double lag = Math.Abs(offset.X);
+        if (lag > softStart)
+        {
+            double excess = lag - softStart;
+            offset.X = Math.CopySign(softStart + softReach * excess / (softReach + excess), offset.X);
+        }
+        double maximum = (thumbRadius + dropRadius) * 1.50; // Goo.Neck stops at 1.60
+        double distance = offset.Length;
+        if (distance > maximum && distance > 0) offset *= maximum / distance;
+        return thumb + offset;
+    }
+
     // ------------------------------------------------------------------ drawing
 
     private Brush Res(string key, Brush fallback) => TryFindResource(key) as Brush ?? fallback;
@@ -277,18 +309,20 @@ public sealed class JellySlider : Slider
         var thumbC = new Point(x, cy);
 
         // drop: rises, leans the way it is dragged from; joined to the thumb by a liquid neck while close
-        double tilt = Math.Clamp((_dx.X - x) * .9, -28, 28), dr = D * _ds.X;
-        var dropC = new Point(_dx.X, _dy.X);
+        double dr = D * _ds.X;
+        double neckRadius = Math.Min(rx, ry); // attach inside the stretched thumb, including during reversals
+        var dropC = TetherDrop(thumbC, neckRadius, new Point(_dx.X, _dy.X), dr);
+        double tilt = Math.Clamp((dropC.X - x) * .9, -28, 28);
         if (dr > 0.5)
         {
-            if (Goo.Neck(thumbC, R * ps, dropC, dr) is { } neck) dc.DrawGeometry(jelly, null, neck);
+            if (Goo.Neck(thumbC, neckRadius, dropC, dr) is { } neck) dc.DrawGeometry(jelly, null, neck);
             dc.DrawEllipse(jelly, null, dropC, dr, dr);
         }
         dc.DrawEllipse(jelly, null, thumbC, rx, ry);
 
         // the number, in the drop, once it is mostly out
         double labelOpacity = Math.Clamp((_ds.X - .7) / .25, 0, 1);
-        double shown = Minimum + ToRatio(x) * (Maximum - Minimum);
+        double shown = UseMixerScale ? Value : Minimum + ToRatio(x) * (Maximum - Minimum);
         if (labelOpacity > 0.01)
         {
             var ft = Formatted(Text(shown), 11, FontWeights.SemiBold, LabelBrush ?? Res("IslandBg", Brushes.Black));

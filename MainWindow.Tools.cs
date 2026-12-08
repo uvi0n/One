@@ -369,6 +369,7 @@ public partial class MainWindow
 
     private void RenderCalendar()
     {
+        RefreshCalendarMonth();
         EventsList.Children.Clear();
         var events = _calendar.Upcoming(7);
         foreach (var e in events.Take(8))
@@ -553,7 +554,7 @@ public partial class MainWindow
         DropActions.Children.Clear();
         var consent = new TextBlock
         {
-            Text = L.T("Через Cloudflare любой со ссылкой сможет скачать выбранные файлы. Ссылка живёт до часа, пока открыт One."),
+            Text = L.T("Сначала Cloudflare, если не получится — localhost.run. Любой со ссылкой сможет скачать выбранные файлы до остановки обмена."),
             Width = Math.Max(200, DropView.Width - 16), TextWrapping = TextWrapping.Wrap, FontSize = 12,
             Margin = new Thickness(0, 0, 0, 8),
         };
@@ -574,12 +575,14 @@ public partial class MainWindow
         Closed += CloseSharing;
         string? activeLink = null;
         var statusReady = false;
-        void Status(string? link)
+        var activeBackup = false;
+        void Status(bool backup, string? link)
         {
-            if (stop.IsCancellationRequested || !ReferenceEquals(_dropped, original) || (statusReady && activeLink == link)) return;
+            if (stop.IsCancellationRequested || !ReferenceEquals(_dropped, original) || (statusReady && activeLink == link && activeBackup == backup)) return;
             activeLink = link;
+            activeBackup = backup;
             statusReady = true;
-            DropSubtitle.Text = link == null ? L.T("Подключаем Blink…") : L.T("Ссылка готова. Файлы доступны до остановки.");
+            DropSubtitle.Text = link == null ? L.F("Подключаем Blink через {0}…", backup ? "localhost.run" : "Cloudflare") : L.T("Ссылка готова. Файлы доступны до остановки.");
             DropActions.Children.Clear();
             if (link != null)
                 AddDropAction("\uE8C8", L.T("Скопировать ссылку"), () => Clipboard.SetText(link), keepOpen: true);
@@ -590,11 +593,15 @@ public partial class MainWindow
 
         try
         {
-            Status(null);
-            await BlinkShare.RunConfirmed(selection, new Progress<string?>(Status), stop.Token);
+            Status(false, null);
+            await BlinkShare.RunAutomatic(selection, new Progress<(bool Backup, string? Link)>(p => Status(p.Backup, p.Link)), stop.Token);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception) when (stop.IsCancellationRequested) { }
+        catch (TimeoutException)
+        {
+            ShowToast("\uE783", L.T("Blink недоступен"), L.T("Ни Cloudflare, ни запасной сервис не дали рабочую ссылку."));
+        }
         catch (FileNotFoundException)
         {
             ShowToast("\uE783", L.T("Blink недоступен"), L.T("В этой сборке One отсутствует проверенный модуль Blink."));

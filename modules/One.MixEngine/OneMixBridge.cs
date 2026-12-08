@@ -9,6 +9,8 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using DynamicIsland.Services;
+using System.Collections.Generic;
 
 // Requests from One reach only this user's running Mix and only the limited mixer operations below.
 internal sealed class OneMixBridge : IDisposable {
@@ -96,8 +98,61 @@ internal sealed class OneMixBridge : IDisposable {
 }
 
 sealed partial class MixForm {
-    long oneBridgeUntil, oneLastScanAt;
+    long oneBridgeUntil, oneLastScanAt, oneMeterUntil;
+    bool OneMeterDemand {get{return NowMs()<oneMeterUntil;}}
     bool oneHasSpare;
+    readonly Dictionary<string,double> oneHeadTargets=new Dictionary<string,double>(StringComparer.OrdinalIgnoreCase);
+
+    readonly Dictionary<string,int> oneObservedInputs=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string,int> oneObservedGains=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+
+    int OneObserveVolume(string key,int requested,int? source){
+        if(!source.HasValue)return OneUpdateHeadGain(key,requested,null);
+        int last, gain;
+        if(source.Value>0 && oneObservedInputs.TryGetValue(key,out last) && last!=source.Value &&
+            oneObservedGains.TryGetValue(key,out gain)){
+            // Slot, Windows and One's music slider are ordinary source faders.
+            // Keep the headphone multiplier, rather than cancelling their audible effect.
+            oneHeadTargets[key]=OneVolumeCompensation.Target(source.Value,gain);
+        }
+        return OneTrackVolume(key,requested,source);
+    }
+
+    int OneTrackVolume(string key,int requested,int? source){
+        var gain=OneUpdateHeadGain(key,requested,source);
+        if(source.HasValue){
+            oneObservedInputs[key]=source.Value;
+            if(source.Value>0)oneObservedGains[key]=gain;
+        }
+        return gain;
+    }
+
+    int? OneRoutedVolume(string key,int? set=null){
+        List<AppMirror> list;
+        EarLease lease;
+        if(!mirrors.TryGetValue(key,out list)||list.Count!=1||!leases.TryGetValue(key,out lease))return null;
+        try{return WindowsMix.RoutedVolume(lease.EndpointId,key,list[0].Pid,set);}
+        catch{return null;}
+    }
+
+    int OneApplyHeadGain(string key,AppMirror mirror,int requested,int? source){
+        double target;
+        if(!oneHeadTargets.TryGetValue(key,out target)){
+            if(!source.HasValue||source.Value==0){mirror.SetPercent(0,100);return requested;}
+            target=OneVolumeCompensation.Target(source.Value,requested);
+            oneHeadTargets[key]=target;
+        }
+        if(!source.HasValue||source.Value==0){mirror.SetPercent(0,100);return requested;}
+        var effective=OneVolumeCompensation.Gain(source.Value,target);
+        mirror.SetPercent(effective,100);
+        return effective;
+    }
+
+    int OneUpdateHeadGain(string key,int requested,int? source){
+        List<AppMirror> list;
+        return mirrors.TryGetValue(key,out list)&&list.Count==1
+            ? OneApplyHeadGain(key,list[0],requested,source) : requested;
+    }
     internal bool OneEngineHasWork { get {return OneBridgeDemand || BranchCount()>0;} }
     bool OneBridgeDemand { get {return NowMs()<oneBridgeUntil;} }
 
@@ -105,7 +160,9 @@ sealed partial class MixForm {
 
     internal string ReplyToOne(string request){
         if(preview||appTimer==null)return "ERR\n";
-        if(request=="LIST"){
+        if(request=="LIST"||request=="LIST\tMETER"){
+            if(request.EndsWith("METER",StringComparison.Ordinal))oneMeterUntil=NowMs()+3800;
+            else oneMeterUntil=0;
             long now=NowMs();
             oneBridgeUntil=now+3800;
             if(!appTimer.Enabled)appTimer.Start();
@@ -136,12 +193,11 @@ sealed partial class MixForm {
                 int level;
                 if(pendingEar)level=pending.Ear;
                 else if(!earLevels.TryGetValue(row.Key,out level))level=SavedLevel(row,true);
-                int desk=-1;
-                bool pc=winBoosts.ContainsKey(row.Key)&&winLevels.TryGetValue(row.Key,out desk);
-                if(!pc)desk=-1;
-                int flags=(can?1:0)|(active||pendingEar?2:0)|(pendingEar?4:0);
+                int? desk=active?OneRoutedVolume(row.Key):(int?)null;
+                if(active)level=OneObserveVolume(row.Key,level,desk);
+                int flags=(can?1:0)|(active||pendingEar?2:0)|(pendingEar?4:0)|(row.CanAdjust?8:0)|(OneMeterDemand&&row.Signal?16:0);
                 string line=group.Key+"\t"+level.ToString(CultureInfo.InvariantCulture)+"\t"+
-                    flags.ToString(CultureInfo.InvariantCulture)+"\t"+(pc?desk.ToString(CultureInfo.InvariantCulture):"-")+"\n";
+                    flags.ToString(CultureInfo.InvariantCulture)+"\t"+(desk.HasValue?desk.Value.ToString(CultureInfo.InvariantCulture):"-")+"\n";
                 int lineBytes=Encoding.UTF8.GetByteCount(line);
                 if(replyBytes+lineBytes>8192)break;
                 reply.Append(line);
@@ -153,7 +209,7 @@ sealed partial class MixForm {
         string[] fields=request.Split('\t');
         int percent;
         if(fields.Length!=3||!OneMixBridge.IsAppName(fields[1])||
-            !int.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out percent)||percent<0||percent>100)
+            !int.TryParse(fields[2],NumberStyles.None,CultureInfo.InvariantCulture,out percent)||percent<0||percent>MixSlider.MaxPercent)
             return "ERR\n";
         if(!OneBridgeDemand||route!=null)return "ERR\n";
         var rows=appData.Where(x=>x.CanAdjust&&String.Equals(OneProcessName(x),fields[1],StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
@@ -164,12 +220,29 @@ sealed partial class MixForm {
             if(Id(ears)==""||!(mirrors.ContainsKey(target.Key)||
                 (pendingSplits.TryGetValue(target.Key,out pending)&&pending.WantHead)||
                 (oneHasSpare&&target.Active&&target.Pids.Length==1)))return "ERR\n";
+            if(mirrors.ContainsKey(target.Key)){
+                var input=OneRoutedVolume(target.Key);
+                if(!input.HasValue||input.Value==0)return "ERR\n";
+                oneHeadTargets[target.Key]=OneVolumeCompensation.Target(input.Value,percent);
+            }
             SetEar(target,percent);
             return "OK\n";
         }
-        if(fields[0]=="PC"&&mirrors.ContainsKey(target.Key)&&winBoosts.ContainsKey(target.Key)&&AllowAppCopy(target,false)){
-            // Never make a second PC copy here: this control can only adjust an existing independent branch.
-            SetBranch(target,percent,false);
+        if(fields[0]=="PC"&&percent<=100){
+            // Adjust only the original Windows session on the leased source endpoint. No PC mirror.
+            var previous=OneRoutedVolume(target.Key);
+            if(!previous.HasValue)return "ERR\n";
+            int requested;
+            bool matched=earLevels.TryGetValue(target.Key,out requested);
+            if(matched){
+                OneObserveVolume(target.Key,requested,previous);
+                // Lower the private gain before raising the Windows source, to avoid a loud transient.
+                if(percent>previous.Value&&oneHeadTargets.ContainsKey(target.Key))
+                    OneUpdateHeadGain(target.Key,requested,percent);
+            }
+            var input=OneRoutedVolume(target.Key,percent);
+            if(matched)OneTrackVolume(target.Key,requested,input??previous);
+            if(!input.HasValue)return "ERR\n";
             return "OK\n";
         }
         return "ERR\n";

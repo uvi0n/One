@@ -18,7 +18,7 @@ $staging = Join-Path $PublishDirectory ('.blink-build-' + [Guid]::NewGuid().ToSt
 New-Item -ItemType Directory -Path $staging | Out-Null
 $coreFiles = @('Session.cs','LocalHttp.cs','Link.cs','Bundle.cs','Transfers.cs','TransferReader.cs')
 $assets = @('page.html','ui.js','dagger.png')
-$gitFiles = @($coreFiles + $assets | ForEach-Object { "source/$_" }) + @('Cloudflare-LICENSE.txt', 'source/Extras.cs')
+$gitFiles = @($coreFiles + $assets | ForEach-Object { "source/$_" }) + @('Cloudflare-LICENSE.txt', 'lhr_hosts', 'source/Extras.cs')
 $archive = Join-Path $staging 'source.zip'
 & git -C $BlinkCheckout archive --format=zip "--output=$archive" $commit -- @gitFiles
 if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the pinned Blink source tree.' }
@@ -40,6 +40,15 @@ $session = $session.Replace($before, 'Reply(c,404,"");')
 $session = [regex]::Replace($session, 'string thumb=\(item\.Length[^\r\n]+?:"";', 'string thumb="";')
 if ($session.Contains('src=''thumb/')) { throw 'Expected thumbnail markup not removed.' }
 [IO.File]::WriteAllText($sessionPath, $session, [Text.UTF8Encoding]::new($false))
+$linkPath = Join-Path $source 'Link.cs'
+$link = [IO.File]::ReadAllText($linkPath)
+$before = 'UserKnownHostsFile=lhr_hosts -o StrictHostKeyChecking=yes'
+if (!$link.Contains($before)) { throw 'Expected SSH host pin options not found.' }
+$link = $link.Replace($before, 'UserKnownHostsFile=lhr_hosts -o GlobalKnownHostsFile=NUL -o StrictHostKeyChecking=yes')
+[IO.File]::WriteAllText($linkPath, $link, [Text.UTF8Encoding]::new($false))
+$keyCheck = & (Join-Path $env:WINDIR 'System32\OpenSSH\ssh-keygen.exe') -lf (Join-Path $staging 'lhr_hosts')
+if ($LASTEXITCODE -ne 0 -or $keyCheck -notmatch [regex]::Escape('SHA256:pG6qrBxubYfWa1Zadu/V0NUgjEDiBds/7e2xzte/QNM')) { throw 'Unexpected localhost.run host key.' }
+Copy-Item -LiteralPath (Join-Path $staging 'lhr_hosts') -Destination $module
 $coreFiles += 'RangeSink.cs'
 $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $csc = Join-Path $fx 'csc.exe'
@@ -52,7 +61,7 @@ $flags += (Join-Path $PSScriptRoot 'Worker.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Blink worker compilation failed.' }
 Copy-Item -LiteralPath $Cloudflared -Destination (Join-Path $module 'cloudflared.exe')
 Copy-Item -LiteralPath (Join-Path $staging 'Cloudflare-LICENSE.txt') -Destination $module
-$manifest = @('One.Blink.Worker.exe', 'cloudflared.exe' | ForEach-Object {
+$manifest = @('One.Blink.Worker.exe', 'cloudflared.exe', 'lhr_hosts' | ForEach-Object {
     (Get-FileHash -LiteralPath (Join-Path $module $_) -Algorithm SHA256).Hash + '  ' + $_
 })
 [IO.File]::WriteAllLines((Join-Path $module 'sha256.txt'), $manifest, [Text.UTF8Encoding]::new($false))

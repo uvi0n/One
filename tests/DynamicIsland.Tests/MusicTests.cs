@@ -46,6 +46,16 @@ public class ColorToolsTests
 
 public class AudioMatchTests
 {
+    [Theory]
+    [InlineData("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify", true)]
+    [InlineData("SpotifyAB.SpotifyMusic_zpdnekdrzrea0", "Spotify", true)]
+    [InlineData("Spotify.exe", "Spotify", true)]
+    [InlineData("Spotify.exe", "SpotifyHelper", false)]
+    [InlineData("Spotify.exe", "Discord", false)]
+    [InlineData("", "Spotify", false)]
+    public void MusicControlUsesOnlyTheSelectedPlayer(string source, string process, bool matches) =>
+        Assert.Equal(matches, AudioMatch.MusicScore(source, process, null) > 0);
+
     [Fact]
     public void Store_app_matches_its_package_family()
     {

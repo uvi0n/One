@@ -89,6 +89,29 @@ static class WindowsMix {
     public static uint[] ActivePids(string key){
         var ids=new HashSet<uint>();Walk(s=>{if(s.Active&&!s.SystemSounds&&s.Key==key)ids.Add(s.Pid);});return ids.ToArray();
     }
+    internal static int? RoutedVolume(string endpoint,string path,uint pid,int? set=null){
+        if(String.IsNullOrEmpty(endpoint)||String.IsNullOrEmpty(path)||pid==0)return null;
+        int? applied=null;
+        using(var en=new MMDeviceEnumerator())
+        using(var device=en.GetDevice(endpoint)){
+            var sessions=device.AudioSessionManager.Sessions;
+            for(int i=0;i<Math.Min(256,sessions.Count);i++) using(var session=sessions[i]){
+                try{
+                    if((int)session.State!=1||session.IsSystemSoundsSession||session.GetProcessID!=pid)continue;
+                    using(var process=Process.GetProcessById((int)pid))
+                        if(!String.Equals(process.MainModule.FileName,path,StringComparison.OrdinalIgnoreCase))continue;
+                    var volume=session.SimpleAudioVolume;
+                    if(set.HasValue){
+                        volume.Volume=Math.Min(100,Math.Max(0,set.Value))/100f;
+                        if(set.Value>0&&volume.Mute)volume.Mute=false;
+                    }
+                    int v=volume.Mute?0:(int)Math.Round(volume.Volume*100);
+                    applied=Math.Max(applied??0,v);
+                }catch{}
+            }
+        }
+        return applied;
+    }
     public static void Set(string key,int value){
         value=Math.Min(100,Math.Max(0,value));
         Walk(s=>{

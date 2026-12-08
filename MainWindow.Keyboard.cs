@@ -22,7 +22,7 @@ public partial class MainWindow
         bool caps = (Native.GetKeyState(0x14) & 1) != 0;
         if (_capsWas != null && caps != _capsWas && _settings.ShowCapsLock)
             ShowKeyPill("", caps ? L.T("Caps Lock включён") : L.T("Caps Lock выключен"), null,
-                        caps ? Color.FromRgb(0xFF, 0x9F, 0x0A) : null);
+                        caps ? Color.FromRgb(0xFF, 0x9F, 0x0A) : null, kind: "caps");
         _capsWas = caps;
 
         // the layout belongs to the window you type in
@@ -43,7 +43,7 @@ public partial class MainWindow
                 if (name.Length > 0) name = char.ToUpper(name[0]) + name[1..];
             }
             catch { code = $"{lang:X4}"; }
-            ShowKeyPill("", code, name, null);
+            ShowKeyPill("", code, name, null, kind: "layout");
         }
         _layoutWas = lang;
     }
@@ -121,6 +121,16 @@ public partial class MainWindow
         if (accent is Color a) { _keyBadge!.Background = new SolidColorBrush(a); _keyBadge.Background.Freeze(); }
         else _keyBadge!.SetResourceReference(Border.BackgroundProperty, "ChipBg");
 
+        bool inside = UseInlineShortNotice(_settings.ShortNoticesOnIsland, _mode == Mode.Compact && !Vertical, kind, onClick != null);
+        if (inside)
+        {
+            ShowInlineShortNotice(again);
+            _keyTimer.Stop();
+            _keyTimer.Start();
+            return;
+        }
+        HideInlineShortNotice(remeasure: true);
+
         // where: to the right of the folded pill, under the open island
         _keyPill!.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var size = _keyPill.DesiredSize;
@@ -149,6 +159,7 @@ public partial class MainWindow
     {
         _keyTimer.Stop();
         _keyClick = null;
+        if (HideInlineShortNotice(remeasure: true)) return;
         if (_keyLayer == null || _keyPill == null) return;
         _keyLayer.IsHitTestVisible = false;
         _keyPill.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)));

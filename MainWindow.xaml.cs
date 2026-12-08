@@ -300,10 +300,10 @@ public partial class MainWindow : Window
                         CaptureService.SavePng(rtb, System.IO.Path.Combine(dir, name + ".png"));
                     }
                     SetMode(Mode.Compact); await Task.Delay(1200);
-                    ShowKeyPill("", L.T("Caps Lock включён"), null, Color.FromRgb(0xFF, 0x9F, 0x0A));
+                    ShowKeyPill("", L.T("Caps Lock включён"), null, Color.FromRgb(0xFF, 0x9F, 0x0A), kind: "caps");
                     await Task.Delay(400); Shot("pill-compact");
                     TabMusic.IsChecked = true; _pinnedOpen = true; Expand(); await Task.Delay(1500);
-                    ShowKeyPill("", "EN", "English", null);
+                    ShowKeyPill("", "EN", "English", null, kind: "layout");
                     await Task.Delay(400); Shot("pill-open");
                     Log.Write($"keypill: mode after = {_mode}");
                     Application.Current.Shutdown();
@@ -3817,6 +3817,7 @@ public partial class MainWindow : Window
             CompactView.Visibility = vis;
             // what the content needs, plus what the user pulled the edge out (or in) by
             // (a sung line may be long: the island goes as wide as it needs, up to what fits beside the screen centre)
+            need = Math.Max(need, InlineNoticeWidth);
             double max = Karaoke.Visibility == Visibility.Visible ? 760 : 440;
             return Math.Max(Vertical ? 100 : 140, Math.Clamp(need + 8, Vertical ? 100 : 200, max) + Math.Clamp(_settings.PillExtra, PillExtraMin, PillExtraMax));
         }
@@ -3842,6 +3843,8 @@ public partial class MainWindow : Window
             case Mode.Expanded:
             {
                 var page = CurrentPage;
+                if (ReferenceEquals(page, SystemPage) || ReferenceEquals(page, CalendarPage))
+                    page.MaxHeight = VisibleUtilityPageHeight();
                 page.Measure(new Size(page.Width, double.PositiveInfinity));
                 return new Size(page.Width + 28, 10 + 32 + 10 + page.DesiredSize.Height + 14);
             }
@@ -3877,6 +3880,7 @@ public partial class MainWindow : Window
     {
         var old = _mode;
         _mode = mode;
+        if (mode != Mode.Compact && _inlineNoticeShown) HideKeyPill();
         if (Garland.Kind.Length > 0 && mode != old) GarlandTick();   // the garland goes at once as the island opens (it stretched over it)
         if (mode == Mode.Expanded && old != Mode.Expanded) HomeMissed.Refresh(fold: true);
         if (Vertical && (mode == Mode.Compact) != (old == Mode.Compact)) UpdateGlassFill();   // on a side the folded pill shades across, the open island down

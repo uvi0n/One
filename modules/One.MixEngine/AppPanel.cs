@@ -142,14 +142,14 @@ sealed partial class MixForm{
         if(!settingsOpen&&appSignature==null&&appData.Length>0&&(!userLevels.HideIdle||measuredOnce))DrawAppSnapshot(appData,false);
         if(scanBusy||preview||!IsHandleCreated)return;
         scanBusy=true;
-        string hp=Id(ears),pc=Id(stream);int rev=routeRevision;bool meter=userLevels.HideIdle&&Visible;
+        string hp=Id(ears),pc=Id(stream);int rev=routeRevision;bool meter=(userLevels.HideIdle&&Visible)||OneMeterDemand;
         System.Threading.ThreadPool.QueueUserWorkItem(_=>{
             AppSource[] rows=null;
             try{rows=WindowsMix.Scan(hp,pc,meter);}catch{}
             try{BeginInvoke(new Action(()=>{
                 scanBusy=false;
                 if(IsDisposed||Disposing||(!Visible&&!AnyMirrors&&!WatchSaved&&!OneBridgeDemand))return;
-                if(hp!=Id(ears)||pc!=Id(stream)||rev!=routeRevision||meter!=(userLevels.HideIdle&&Visible)){RefreshApps();return;}
+                if(hp!=Id(ears)||pc!=Id(stream)||rev!=routeRevision||meter!=((userLevels.HideIdle&&Visible)||OneMeterDemand)){RefreshApps();return;}
                 if(rows!=null){if(meter)measuredOnce=true;DrawAppSnapshot(rows,true,meter);}
                 else if(appInfo!=null)appInfo.Text="Аудиоустройства недоступны";
             }));}catch(InvalidOperationException){}
@@ -168,7 +168,7 @@ sealed partial class MixForm{
                     if(error!=null&&Visible&&!settingsOpen){appInfo.Text="Аудиосеанс отключён: "+error;tips.SetToolTip(appInfo,appInfo.Text);}
                 }
             }
-            foreach(var row in appData){int db;List<AppMirror> list;if(earLevels.TryGetValue(row.Key,out db)&&mirrors.TryGetValue(row.Key,out list))foreach(var m in list)m.SetPercent(db,100);}
+            foreach(var row in appData){int db;List<AppMirror> list;if(earLevels.TryGetValue(row.Key,out db)&&mirrors.TryGetValue(row.Key,out list))OneObserveVolume(row.Key,db,OneRoutedVolume(row.Key));}
             if(verifyRoutes)RestoreActiveLevels(appData);
             if(!Visible&&!preview)return;
             if(settingsOpen){appInfo.Text="Устройства и расширенный режим";return;}
@@ -332,7 +332,8 @@ sealed partial class MixForm{
         List<AppMirror> current;
         if((headphones?mirrors:winBoosts).TryGetValue(row.Key,out current)){
             (headphones?earLevels:winLevels)[row.Key]=gain;
-            foreach(var m in current)m.SetPercent(gain,100);
+            if(headphones)OneTrackVolume(row.Key,gain,OneRoutedVolume(row.Key));
+            else foreach(var m in current)m.SetPercent(gain,100);
             return;
         }
         PendingSplit p;
@@ -389,7 +390,8 @@ sealed partial class MixForm{
                 pendingSplits.Remove(p.Row.Key);
                 if(p.Head!=null){
                     routeRevision++;mirrors[p.Row.Key]=new List<AppMirror>{p.Head};
-                    leases[p.Row.Key]=p.Lease;earLevels[p.Row.Key]=p.Ear;p.Head.SetPercent(p.Ear,100);
+                    leases[p.Row.Key]=p.Lease;earLevels[p.Row.Key]=p.Ear;
+                    OneTrackVolume(p.Row.Key,p.Ear,OneRoutedVolume(p.Row.Key));
                 }
                 if(p.Desk!=null){
                     routeRevision++;winBoosts[p.Row.Key]=new List<AppMirror>{p.Desk};
@@ -411,7 +413,7 @@ sealed partial class MixForm{
         List<AppMirror> list;
         if(mirrors.TryGetValue(key,out list)){foreach(var m in list)m.Dispose();mirrors.Remove(key);}
         EarLease lease;if(leases.TryGetValue(key,out lease)){lease.Dispose();leases.Remove(key);}
-        earLevels.Remove(key);appSignature=null;
+        oneObservedInputs.Remove(key);oneObservedGains.Remove(key);oneHeadTargets.Remove(key);earLevels.Remove(key);appSignature=null;
     }
 
     readonly Dictionary<string,List<AppMirror>> winBoosts=new Dictionary<string,List<AppMirror>>(StringComparer.OrdinalIgnoreCase);

@@ -14,15 +14,14 @@ public static class Autostart
         Task.Run(async () => await Windows.ApplicationModel.StartupTask.GetAsync(TaskId)).GetAwaiter().GetResult();
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string ValueName = "uvi0n.One";
+    private static string ValueName => OneProfile.IsPreview ? "uvi0n.One.Preview" : "uvi0n.One";
 
-    private static string Command => $"\"{Environment.ProcessPath}\"";
+    private static string Command => $"\"{Environment.ProcessPath}\"" + (OneProfile.IsPreview ? " --one-preview" : "");
 
     public static bool IsEnabled
     {
         get
         {
-            if (OneProfile.IsPreview) return false;
             if (AppPackage.IsPackaged)
             {
                 try { return Task_()?.State is Windows.ApplicationModel.StartupTaskState.Enabled or Windows.ApplicationModel.StartupTaskState.EnabledByPolicy; }
@@ -36,7 +35,6 @@ public static class Autostart
 
     public static void Set(bool enabled)
     {
-        if (OneProfile.IsPreview) return;
         if (AppPackage.IsPackaged)
         {
             var task = Task_();

@@ -22,7 +22,7 @@ public sealed partial class CharacterView : FrameworkElement
         ("eyes", L.T("Глазки")), ("cat", L.T("Кот")), ("ghost", L.T("Призрак")), ("robot", L.T("Робот")),
         ("fish", L.T("Рыбка")), ("planet", L.T("Планета")), ("slime", L.T("Слайм")), ("pulse", L.T("Пульс")),
         ("bunny", L.T("Зайчик")), ("owl", L.T("Сова")), ("dino", L.T("Дино")), ("star", L.T("Звёздочка")),
-        ("cloud", L.T("Облачко")), ("claude", "Claude"), ("clawd", "Claude Code"),
+        ("cloud", L.T("Облачко")), ("uvi0n", "uvi0n"), ("claude", "Claude"), ("clawd", "Claude Code"),
         // 1.8
         ("dog", L.T("Пёсик")), ("fox", L.T("Лиса")), ("panda", L.T("Панда")), ("bear", L.T("Мишка")),
         ("frog", L.T("Лягушка")), ("penguin", L.T("Пингвин")), ("chick", L.T("Цыплёнок")), ("pig", L.T("Хрюша")),
@@ -239,6 +239,7 @@ public sealed partial class CharacterView : FrameworkElement
                 case "dino": DrawDino(dc, cx, y, mood); break;
                 case "star": DrawStar(dc, cx, y, mood); break;
                 case "cloud": DrawCloud(dc, cx, y, mood); break;
+                case "uvi0n": DrawUvi0n(dc, cx, y, mood); break;
                 case "claude": DrawClaude(dc, cx, cy, mood); break;
                 case "clawd": DrawClawd(dc, cx, cy, mood); break;
                 default:

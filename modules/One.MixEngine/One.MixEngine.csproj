@@ -8,6 +8,7 @@
     <AssemblyName>One.MixEngine</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\..\Services\OneVolumeCompensation.cs" Link="OneVolumeCompensation.cs" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <None Update="NAudio-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

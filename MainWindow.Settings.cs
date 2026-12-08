@@ -80,6 +80,8 @@ public partial class MainWindow
     {
         BuildLanguageList();
         BuildThemeGallery();
+        BuildLyricsMotionSetting();
+        BuildShortNoticePlacementSetting();
         foreach (var hex in Theme.Palette)
         {
             var b = new Button
@@ -99,6 +101,27 @@ public partial class MainWindow
         InitSettingsSearch();
         BuildAuraChips();
         RefreshSettingsPage();
+    }
+
+    private void BuildLyricsMotionSetting()
+    {
+        if (KaraokeSwitch.Parent is not StackPanel parent) return;
+        var speed = new Views.Scrubber
+        {
+            Minimum = 0, Maximum = Settings.MaxLyricsMotionMs, Step = 50,
+            Label = L.T("Плавность строк в «Музыке»"),
+            Format = v => v == 0 ? L.T("Выкл.") : L.F("{0} мс", (int)v),
+            Value = Math.Clamp(_settings.LyricsMotionMs, 0, Settings.MaxLyricsMotionMs),
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(speed, speed.Label);
+        speed.ValueChanged += (_, e) =>
+        {
+            _settings.LyricsMotionMs = (int)e.NewValue;
+            if (_settings.LyricsMotionMs == 0) _lyricsRise?.Stop();
+            _settings.SaveSoon();
+        };
+        parent.Children.Add(speed);
     }
 
     private void BuildCharacterGallery()
@@ -375,8 +398,8 @@ public partial class MainWindow
         NotifyHint.Visibility = hint == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void Community_Click(object sender, RoutedEventArgs e) => ShowCommunityPlaceholder();
-    private void ShowCommunityPlaceholder() => ShowToast("ⓘ", L.T("Канал uvi0n"), L.T("Новый канал появится позже."));
+    private void Community_Click(object sender, RoutedEventArgs e) => OpenCommunityChannel();
+    private static void OpenCommunityChannel() => SafeShell.OpenUrl("https://t.me/uvi0n");
     /// <summary>Where donations go; the button stays hidden while this is empty.</summary>
     private const string DonateUrl = "";
 
@@ -453,9 +476,12 @@ public partial class MainWindow
         ApplyIslandScale();
     }
 
-    private void Lite_Click(object sender, RoutedEventArgs e)
+    private void Lite_Click(object sender, RoutedEventArgs e) => SetLiteGraphics(LiteSwitch.IsChecked == true);
+
+    private void SetLiteGraphics(bool enabled)
     {
-        _settings.LiteGraphics = LiteSwitch.IsChecked == true;
+        _settings.LiteGraphics = enabled;
+        LiteSwitch.IsChecked = enabled;
         _settings.Save();
         ApplyGlass();
         CaptureFrost();

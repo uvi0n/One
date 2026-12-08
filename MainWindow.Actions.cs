@@ -385,7 +385,7 @@ public partial class MainWindow
             return true;
         });
 
-        Reorderable("system", SystemPage);
+        Reorderable("system", SystemContent);
         foreach (var (name, row) in new[] { ("system-load", SystemLoads), ("system-row2", SystemRow2), ("system-row3", SystemRow3) })
             Reorderable(name, row, () => EvenGaps(row));
     }

@@ -56,7 +56,6 @@ public partial class App : Application
             if (OneProfile.IsPreview)
             {
                 settings.LayoutFix = false;
-                settings.MirrorNotifications = false;
                 settings.CleanDesktop = false;
                 if (e.Args.Contains("--one-default-look"))
                 {

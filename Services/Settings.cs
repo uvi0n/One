@@ -119,6 +119,7 @@ public sealed class Settings
     public bool ShowCapsLock { get; set; } = true;
     /// <summary>Volume and screen brightness: a level beside the island while they change.</summary>
     public bool ShowLevels { get; set; } = true;
+    public bool ShortNoticesOnIsland { get; set; }
     /// <summary>Copying, unpacking, rendering… (programs that show a percentage in their window title) as a live activity.</summary>
     public bool ShowProgress { get; set; } = true;
     /// <summary>The island moves to the monitor the mouse is on.</summary>
@@ -221,6 +222,8 @@ public sealed class Settings
     public List<string> LikedHere { get; set; } = [];
     /// <summary>Light graphics for weak PCs: no frosted glass, glow, colour split or bulge. Null = decide by the hardware.</summary>
     public bool? LiteGraphics { get; set; }
+    public bool MixerHideSilent { get; set; }
+    public bool MixerHideUnsupported { get; set; }
     /// <summary>Tint strength over the frosted glass, 20…100 %.</summary>
     public int GlassTint { get; set; } = 72;
     /// <summary>Liquid glass: from clear (0) to nearly opaque (100). Its own value: GlassTint belongs to the other themes.</summary>
@@ -461,6 +464,9 @@ public sealed class Settings
     public string MusicViz { get; set; } = "wave";
     /// <summary>Lyrics sync shift, ms (−500…+500, step 50): more = the lines come earlier.</summary>
     public int LyricsOffsetMs { get; set; }
+    public const int DefaultLyricsMotionMs = 700;
+    public const int MaxLyricsMotionMs = 1200;
+    public int LyricsMotionMs { get; set; } = DefaultLyricsMotionMs;
     /// <summary>Equaliser (through Equalizer APO): 10 bands in dB, ±12.</summary>
     public double[] EqGains { get; set; } = new double[10];
     public bool EqBypass { get; set; }

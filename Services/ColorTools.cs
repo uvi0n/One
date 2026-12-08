@@ -57,6 +57,19 @@ public static class ColorTools
 /// <summary>Which audio session belongs to a media player (pure matching, unit-tested).</summary>
 public static class AudioMatch
 {
+    internal static int MusicScore(string appId, string processName, string? family)
+    {
+        var score = Score(appId, processName, family);
+        if (score >= 80) return score;
+        // Match only the named player. These two explicit aliases also cover Store transport
+        // sessions carried by the corresponding non-Store process.
+        const string spotify = "SpotifyAB.SpotifyMusic_zpdnekdrzrea0";
+        if ((appId.Equals(spotify, StringComparison.OrdinalIgnoreCase) || appId.StartsWith(spotify + "!", StringComparison.OrdinalIgnoreCase)) &&
+            (processName.Equals("spotify", StringComparison.OrdinalIgnoreCase) || processName.Equals("spotify.exe", StringComparison.OrdinalIgnoreCase)))
+            return 90;
+        return 0;
+    }
+
     /// <summary>
     /// How well a process (its exe name, and its package family if it is a Store app) fits the player's media
     /// id (AUMID). 0 = not this one. A Store app's AUMID starts with its package family ("Family!App"); a

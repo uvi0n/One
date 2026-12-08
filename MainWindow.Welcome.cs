@@ -12,7 +12,7 @@ namespace DynamicIsland;
 
 /// <summary>
 /// The first start: three short steps (a look, what to show, how to use it). And after an update:
-/// a notice that opens "what's new" for that version, with a placeholder for the community channel.
+/// a notice that opens "what's new" for that version, with a link to the community channel.
 /// </summary>
 public partial class MainWindow
 {
@@ -33,7 +33,7 @@ public partial class MainWindow
             _settings.AtelierTipShown = true;   // the welcome card tells of it
             _settings.SeenVersion = ver;
             _settings.Save();
-            Dispatcher.InvokeAsync(async () => { await Task.Delay(1500); ShowWelcome(); });
+            Dispatcher.InvokeAsync(async () => { await Task.Delay(1500); ShowWelcome(firstRun: true); });
             return;
         }
         if (_settings.SeenVersion == ver) return;
@@ -110,9 +110,24 @@ public partial class MainWindow
 
     private static readonly string[] WelcomeThemes = ["midnight", "liquid", "graphite", "ocean", "lavender", "sunset", "winter", "snow"];
 
-    private void ShowWelcome(int step = 0)
+    private CheckBox WelcomeGraphicsSwitch()
+    {
+        var toggle = new CheckBox
+        {
+            Style = (Style)FindResource("Switch"),
+            Content = L.T("Облегчённая графика для слабых ПК"),
+            ToolTip = L.T("Без стекла, свечения и эффектов: заметно меньше нагрузка"),
+            IsChecked = Lite,
+            Margin = new Thickness(0, 5, 0, 0),
+        };
+        toggle.Click += (_, _) => SetLiteGraphics(toggle.IsChecked == true);
+        return toggle;
+    }
+
+    private void ShowWelcome(int step = 0, bool firstRun = false)
     {
         var (win, body, buttons, title) = OpenCard(464);
+        var startWithWindows = !AppPackage.IsPackaged && (firstRun || Autostart.IsEnabled);
         var dots = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
 
         void Row(string glyph, string head, string text)
@@ -179,6 +194,7 @@ public partial class MainWindow
                     cards.Children.Add(card);
                 }
                 body.Children.Add(cards);
+                body.Children.Add(WelcomeGraphicsSwitch());
             }
             else if (step == 1)
             {
@@ -188,7 +204,7 @@ public partial class MainWindow
                 body.Children.Add(Toggle(L.T("Слова песни прямо в острове (караоке)"), _settings.Karaoke, v => _settings.Karaoke = v));
                 body.Children.Add(Toggle(L.T("Прятать в играх и полноэкранном режиме"), _settings.HideInFullscreen, v => { _settings.HideInFullscreen = v; if (v) _settings.GameStats = false; }));
                 if (!AppPackage.IsPackaged)
-                    body.Children.Add(Toggle(L.T("Запускать вместе с Windows"), Autostart.IsEnabled, v => Autostart.Set(v)));
+                    body.Children.Add(Toggle(L.T("Запускать вместе с Windows"), startWithWindows, v => startWithWindows = v));
                 body.Children.Add(CardText(L.T("Музыка, таймер, погода, буфер обмена и заметки работают сразу — их включать не нужно."), muted: true));
             }
             else
@@ -204,10 +220,19 @@ public partial class MainWindow
 
             buttons.Children.Add(dots);
             if (step > 0) buttons.Children.Add(CardButton(L.T("Назад"), "GhostPill", () => { step--; Render(); }));
-            if (step == 2) buttons.Children.Add(CardButton(L.T("Канал uvi0n"), "GhostPill", ShowCommunityPlaceholder));
+            if (step == 2) buttons.Children.Add(CardButton(L.T("Канал uvi0n"), "GhostPill", OpenCommunityChannel));
             buttons.Children.Add(step < 2
                 ? CardButton(L.T("Далее"), "AccentPill", () => { step++; Render(); })
-                : CardButton(L.T("Готово"), "AccentPill", () => { RefreshSettingsPage(); win.Close(); }));
+                : CardButton(L.T("Готово"), "AccentPill", () =>
+                {
+                    if (!AppPackage.IsPackaged && startWithWindows != Autostart.IsEnabled)
+                    {
+                        try { Autostart.Set(startWithWindows); }
+                        catch (Exception ex) { Log.Write("welcome autostart: " + ex.GetType().Name); }
+                    }
+                    RefreshSettingsPage();
+                    win.Close();
+                }));
         }
 
         Render();
@@ -279,7 +304,7 @@ public partial class MainWindow
             list.Children.Add(row);
         }
         body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 460, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        buttons.Children.Add(CardButton(L.T("Канал uvi0n"), "GhostPill", ShowCommunityPlaceholder));
+        buttons.Children.Add(CardButton(L.T("Канал uvi0n"), "GhostPill", OpenCommunityChannel));
         if (!AppPackage.IsPackaged) buttons.Children.Add(CardButton("GitHub · uvi0n", "GhostPill", () => SafeShell.OpenUrl(Updater.PublisherPage)));
         buttons.Children.Add(CardButton(L.T("Понятно"), "AccentPill", win.Close));
         win.Show();

@@ -12,6 +12,14 @@ namespace DynamicIsland.Tests;
 [Collection("settings file")]
 public class WelcomeThemeTests
 {
+    [Theory]
+    [InlineData(0, 154, true)]
+    [InlineData(178, 154, true)]
+    [InlineData(154, 153, false)]
+    [InlineData(154, 0, false)]
+    public void LateTrackDurationsTriggerOnlyMeaningfulRetries(double asked, double current, bool expected) =>
+        Assert.Equal(expected, MainWindow.NeedsLyricsDurationRetry(asked, current));
+
     [Fact]
     public void FreshProfileStartsWithClassicGraphiteAndSavedSelectionWinsOnReload()
     {
@@ -29,18 +37,25 @@ public class WelcomeThemeTests
             Assert.True(fresh.NewYearHats);
             Assert.False(fresh.NewYearSnowfall);
             Assert.False(fresh.Bouncy);
+            Assert.True(fresh.MirrorNotifications);
+            Assert.True(fresh.ShowLevels);
+            Assert.True(fresh.Karaoke);
+            Assert.Equal(700, fresh.LyricsMotionMs);
+            Assert.True(fresh.HideInFullscreen);
             Assert.True(fresh.Glass);
             Assert.Equal(42, fresh.GlassBlur);
             fresh.ThemeId = "snow";
             fresh.DarkTheme = false;
             fresh.NewYearMode = "on";
             fresh.City = "Test city";
+            fresh.LyricsMotionMs = 950;
             fresh.Save();
             var restored = Settings.Load();
             Assert.Equal("snow", restored.ThemeId);
             Assert.False(restored.DarkTheme);
             Assert.Equal("on", restored.NewYearMode);
             Assert.Equal("Test city", restored.City);
+            Assert.Equal(950, restored.LyricsMotionMs);
         }
         finally
         {
@@ -92,6 +107,14 @@ public class WelcomeThemeTests
                 Assert.Equal(2, callbacks);
                 Assert.Equal("graphite", Settings.Load().ThemeId);
                 Assert.True(Settings.Load().DarkTheme);
+
+                var makeGraphics = windows.GetMethod("WelcomeGraphicsSwitch", Hidden)!;
+                var graphics = (CheckBox)makeGraphics.Invoke(window, null)!;
+                Assert.True(graphics.IsChecked);
+                graphics.IsChecked = false;
+                graphics.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.False(Settings.Load().LiteGraphics);
+                Assert.False(((CheckBox)window.FindName("LiteSwitch")).IsChecked);
             }
             catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
             finally

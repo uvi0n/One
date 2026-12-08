@@ -12,9 +12,10 @@ internal static class BlinkShare
     internal const int MaxFiles = 128;
     internal const string Worker = "One.Blink.Worker.exe";
     internal const string Relay = "cloudflared.exe";
+    internal const string BackupKey = "lhr_hosts";
     private const string Manifest = "sha256.txt";
 
-    internal static string? FindPackage(string baseDirectory)
+    internal static string? FindPackage(string baseDirectory, bool backup = false)
     {
         try
         {
@@ -22,8 +23,8 @@ internal static class BlinkShare
             var manifest = Path.Combine(directory, Manifest);
             if (!RegularPath(manifest) || new FileInfo(manifest).Length is 0 or > 1024) return null;
             var entries = File.ReadAllLines(manifest);
-            if (entries.Length != 2) return null;
-            foreach (var name in new[] { Worker, Relay })
+            if (entries.Length is < 2 or > 3 || (backup && entries.Length != 3)) return null;
+            foreach (var name in backup ? new[] { Worker, Relay, BackupKey } : new[] { Worker, Relay })
             {
                 var matches = entries.Where(s => s.EndsWith("  " + name, StringComparison.Ordinal)).ToArray();
                 if (matches.Length != 1 || matches[0].Length != 66 + name.Length) return null;
@@ -57,14 +58,44 @@ internal static class BlinkShare
         return files.ToArray();
     }
 
-    internal static bool ValidPublicLink(string? link) => link is { Length: <= 160 } &&
-        Regex.IsMatch(link, @"\Ahttps://[a-z0-9-]+\.trycloudflare\.com/[a-f0-9]{64}/\z", RegexOptions.CultureInvariant);
+    internal static bool ValidPublicLink(string? link, bool backup = false) => link is { Length: <= 160 } &&
+        Regex.IsMatch(link, backup ? @"\Ahttps://[a-z0-9-]+\.(?:app\.)?lhr\.life/[a-f0-9]{64}/\z" : @"\Ahttps://[a-z0-9-]+\.trycloudflare\.com/[a-f0-9]{64}/\z", RegexOptions.CultureInvariant);
+
+    private sealed class InlineProgress(Action<string?> report) : IProgress<string?>
+    {
+        public void Report(string? link) => report(link);
+    }
+
+    // Only try the backup before the first working URL. Never silently replace a URL
+    // someone may already have copied. Both providers are disclosed before sharing.
+    internal static async Task RunWithFallback(Func<bool, TimeSpan, Action, Task> attempt, CancellationToken stop)
+    {
+        var ready = false;
+        try { await attempt(false, TimeSpan.FromSeconds(8), () => ready = true); }
+        catch (Exception ex) when (!ready && !stop.IsCancellationRequested &&
+            (ex is TimeoutException || ex is IOException and not FileNotFoundException))
+        {
+            stop.ThrowIfCancellationRequested();
+            await attempt(true, TimeSpan.FromSeconds(15), () => { });
+        }
+    }
+
+    internal static Task RunAutomatic(string[] dropped, IProgress<(bool Backup, string? Link)> progress, CancellationToken stop) =>
+        RunWithFallback((backup, deadline, ready) =>
+        {
+            progress.Report((backup, null));
+            return RunConfirmed(dropped, new InlineProgress(link =>
+            {
+                if (link != null) ready();
+                progress.Report((backup, link));
+            }), stop, backup, deadline);
+        }, stop);
 
     // This method is called only from the second, explicit consent action.
-    internal static async Task RunConfirmed(string[] dropped, IProgress<string?> progress, CancellationToken stop)
+    internal static async Task RunConfirmed(string[] dropped, IProgress<string?> progress, CancellationToken stop, bool backup = false, TimeSpan? waitForLink = null)
     {
         var files = PrepareFiles(dropped) ?? throw new InvalidOperationException();
-        var directory = await Task.Run(() => FindPackage(AppContext.BaseDirectory), stop)
+        var directory = await Task.Run(() => FindPackage(AppContext.BaseDirectory, backup), stop)
             ?? throw new FileNotFoundException();
         stop.ThrowIfCancellationRequested();
         using var process = new Process
@@ -83,23 +114,38 @@ internal static class BlinkShare
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         });
         var discardErrors = process.StandardError.BaseStream.CopyToAsync(Stream.Null, stop);
+        using var connect = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var connecting = true;
+        connect.CancelAfter(waitForLink ?? TimeSpan.FromSeconds(25));
         try
         {
-            await process.StandardInput.WriteLineAsync("ONE-BLINK/1");
+            await process.StandardInput.WriteLineAsync(backup ? "ONE-BLINK/LHR/1" : "ONE-BLINK/1");
             await process.StandardInput.WriteLineAsync(files.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
             foreach (var file in files)
                 await process.StandardInput.WriteLineAsync(Convert.ToBase64String(Encoding.UTF8.GetBytes(file)));
             await process.StandardInput.FlushAsync(stop);
-            while (await process.StandardOutput.ReadLineAsync(stop) is { } line)
+            while (await process.StandardOutput.ReadLineAsync(connect.Token) is { } line)
             {
-                if (line == "PENDING") progress.Report(null);
-                else if (line.StartsWith("READY ", StringComparison.Ordinal) && ValidPublicLink(line[6..]))
+                if (line == "PENDING")
+                {
+                    if (!connecting) { connecting = true; connect.CancelAfter(TimeSpan.FromSeconds(25)); }
+                    progress.Report(null);
+                }
+                else if (line.StartsWith("READY ", StringComparison.Ordinal) && ValidPublicLink(line[6..], backup))
+                {
+                    connecting = false;
+                    connect.CancelAfter(Timeout.InfiniteTimeSpan);
                     progress.Report(line[6..]);
+                }
                 else throw new IOException();
             }
             await process.WaitForExitAsync(stop);
             await discardErrors;
             if (process.ExitCode != 0) throw new IOException();
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested && connect.IsCancellationRequested)
+        {
+            throw new TimeoutException("Blink relay did not confirm a working link in time.");
         }
         finally
         {

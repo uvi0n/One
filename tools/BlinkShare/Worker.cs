@@ -13,9 +13,13 @@ internal static class OneBlinkWorker
     {
         try
         {
+            // Match the standalone Blink HTTPS probe when hosted under .NET Framework.
+            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
             Console.InputEncoding = new UTF8Encoding(false, true);
             Console.OutputEncoding = new UTF8Encoding(false);
-            if (Console.ReadLine() != "ONE-BLINK/1") return 2;
+            var protocol = Console.ReadLine();
+            if (protocol != "ONE-BLINK/1" && protocol != "ONE-BLINK/LHR/1") return 2;
+            var provider = protocol == "ONE-BLINK/LHR/1" ? "localhost.run" : "Cloudflare";
             int count;
             if (!int.TryParse(Console.ReadLine(), NumberStyles.None, CultureInfo.InvariantCulture, out count) ||
                 count < 1 || count > 128) return 2;
@@ -30,7 +34,7 @@ internal static class OneBlinkWorker
                 if (chars > 24000 || !IsRegularLocalFile(files[i])) return 2;
             }
             using (var session = new Session(files, false, 1))
-            using (var link = new Link(session, "Cloudflare"))
+            using (var link = new Link(session, provider))
             {
                 var ended = new CancellationTokenSource();
                 // When One exits/crashes, EOF stops both the loopback session and outbound tunnel.
