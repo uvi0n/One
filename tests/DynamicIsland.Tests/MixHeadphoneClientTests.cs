@@ -1,0 +1,57 @@
+using System.IO;
+using System.IO.Pipes;
+using System.Text;
+using DynamicIsland.Services;
+using Xunit;
+
+namespace DynamicIsland.Tests;
+
+public sealed class MixHeadphoneClientTests
+{
+    [Fact]
+    public void SnapshotSeparatesHeadphonesFromThePcBranch()
+    {
+        var entries = MixHeadphoneClient.ParseSnapshot("OK\nSpotify\t70\t3\t-\nDiscord\t45\t3\t80\nBrave\t22\t7\t-\n");
+        Assert.NotNull(entries);
+        Assert.True(entries["spotify"].HeadphonesAvailable);
+        Assert.True(entries["spotify"].Split);
+        Assert.Null(entries["spotify"].DesktopLevel);
+        Assert.Equal(45, entries["Discord"].HeadphonesLevel);
+        Assert.Equal(80, entries["Discord"].DesktopLevel);
+        Assert.True(entries["Brave"].Pending);
+    }
+
+    [Theory]
+    [InlineData("OK\nSpotify\t40\t1\t-\nspotify\t40\t1\t-\n")]
+    [InlineData("OK\nSpotify\t40\t1\t-")]
+    [InlineData("OK\n..\\Spotify\t40\t1\t-\n")]
+    [InlineData("OK\nSpotify\t-1\t1\t-\n")]
+    [InlineData("OK\nSpotify\t100\t8\t-\n")]
+    [InlineData("OK\nSpotify\t100\t1\t1601\n")]
+    public void RejectsMalformedOrAmbiguousSnapshots(string snapshot) =>
+        Assert.Null(MixHeadphoneClient.ParseSnapshot(snapshot));
+
+    [Fact]
+    public async Task SendsOnlyTheRequestedHeadphoneOperationToACurrentUserPipe()
+    {
+        string name = "One.Mix.Test." + Guid.NewGuid().ToString("N");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var request = RunOneRequest();
+        var client = new MixHeadphoneClient(name);
+        Assert.False(await client.SetAsync(@"..\spotify.exe", true, 80));
+        Assert.False(await client.SetAsync("Spotify", true, 101));
+        Assert.True(await client.SetAsync("Spotify", true, 65));
+        Assert.Equal("HEAD\tSpotify\t65", await request.WaitAsync(stop.Token));
+
+        async Task<string?> RunOneRequest()
+        {
+            await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.WaitForConnectionAsync(stop.Token);
+            using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
+            string? request = await reader.ReadLineAsync(stop.Token);
+            await pipe.WriteAsync("OK\n"u8.ToArray(), stop.Token);
+            return request;
+        }
+    }
+}
