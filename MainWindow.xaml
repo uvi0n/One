@@ -1039,7 +1039,7 @@
               <DockPanel>
                 <DockPanel DockPanel.Dock="Bottom" LastChildFill="False">
                   <Button DockPanel.Dock="Left" Style="{StaticResource GhostPill}" Foreground="#FF6961" Content="Выйти" Click="Exit_Click"/>
-                  <Button DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Content="uvi0n" Click="Community_Click" Padding="10,6" Margin="4,0,0,0"/>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Content="Telegram" ToolTip="@uvi0n" AutomationProperties.Name="Telegram @uvi0n" Click="Community_Click" Padding="10,6" Margin="4,0,0,0"/>
                   <Button x:Name="DonateButton" DockPanel.Dock="Right" Style="{StaticResource GhostPill}" Padding="10,6" Visibility="Collapsed"
                           ToolTip="Поддержать разработку One" Click="Donate_Click">
                     <StackPanel Orientation="Horizontal">

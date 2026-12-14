@@ -10,6 +10,8 @@
 
 [<img src="docs/brand/download-source.svg" width="200" alt="Скачать исходники One ZIP">](https://github.com/uvi0n/One/archive/refs/heads/main.zip)
 
+[Telegram @uvi0n](https://t.me/uvi0n) · разработка, Twitch и личное
+
 Windows 10 / 11 · x64 · WPF / .NET 10 · [MIT](LICENSE)
 
 </div>
@@ -52,4 +54,4 @@ dotnet publish DynamicIsland.csproj -c Release -r win-x64 --self-contained true
 
 [Приватность](PRIVACY.md) · [Безопасность](SECURITY.md) · [Сообщить об ошибке](https://github.com/uvi0n/One/issues/new)
 
-One поддерживает [uvi0n](https://github.com/uvi0n). Новости проекта: [Telegram](https://t.me/uvi0n). One создан на основе Atoll; оригинальные уведомления об авторских правах сохранены в [LICENSE](LICENSE).
+One поддерживает [uvi0n](https://github.com/uvi0n). One создан на основе Atoll; оригинальные уведомления об авторских правах сохранены в [LICENSE](LICENSE).

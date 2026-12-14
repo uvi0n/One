@@ -220,7 +220,7 @@ public partial class MainWindow
 
             buttons.Children.Add(dots);
             if (step > 0) buttons.Children.Add(CardButton(L.T("Назад"), "GhostPill", () => { step--; Render(); }));
-            if (step == 2) buttons.Children.Add(CardButton(L.T("Канал uvi0n"), "GhostPill", OpenCommunityChannel));
+            if (step == 2) buttons.Children.Add(CardButton("Telegram @uvi0n", "GhostPill", OpenCommunityChannel));
             buttons.Children.Add(step < 2
                 ? CardButton(L.T("Далее"), "AccentPill", () => { step++; Render(); })
                 : CardButton(L.T("Готово"), "AccentPill", () =>
@@ -304,7 +304,7 @@ public partial class MainWindow
             list.Children.Add(row);
         }
         body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 460, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        buttons.Children.Add(CardButton(L.T("Канал uvi0n"), "GhostPill", OpenCommunityChannel));
+        buttons.Children.Add(CardButton("Telegram @uvi0n", "GhostPill", OpenCommunityChannel));
         if (!AppPackage.IsPackaged) buttons.Children.Add(CardButton("GitHub · uvi0n", "GhostPill", () => SafeShell.OpenUrl(Updater.PublisherPage)));
         buttons.Children.Add(CardButton(L.T("Понятно"), "AccentPill", win.Close));
         win.Show();
