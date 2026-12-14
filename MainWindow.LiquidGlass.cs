@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Media3D;
+using DynamicIsland.Services;
 using DynamicIsland.Views;
 
 namespace DynamicIsland;
@@ -16,7 +17,7 @@ namespace DynamicIsland;
 /// </summary>
 public partial class MainWindow
 {
-    private bool LiquidGlass => _settings.Scene == "liquid" && _settings.Glass && !Lite;
+    private bool LiquidGlass => _settings.Scene == "liquid" && IslandGlass && !Lite;
     /// <summary>"Полупрозрачная": no picture and no blur, the island itself is see-through (costs nothing, so with light graphics too).</summary>
     private bool ClearGlass => _settings.Scene == "clear" && IslandGlass;
     /// <summary>"Матовая": the strongly blurred picture under an even tint, no lens at the rim.</summary>
@@ -43,7 +44,12 @@ public partial class MainWindow
     /// <summary>Lighter blur than plain frost: matte, yet you can tell what's behind and see it bend.</summary>
     private void ApplyLiquidBlur()
     {
-        if (LiquidGlass && !_lensTried) { _lensTried = true; _lens = GlassEffect.TryCreate(); }
+        if (LiquidGlass && !_lensTried)
+        {
+            _lensTried = true;
+            _lens = GlassEffect.TryCreate();
+            if (_lens != null) InitLensPointer();
+        }
         var lens = LiquidGlass ? _lens : null;
         if (FrostBlur.Effect is BlurEffect b) b.Radius = lens != null ? 22 : LiquidGlass ? 6 : 36;
         if (FrostLens.Effect == lens) return;
@@ -53,6 +59,28 @@ public partial class MainWindow
         FrostClip.Background = lens != null ? Brushes.Transparent : null;
         PlaceFrost(Island.ActualWidth, Island.ActualHeight);
         UpdateGlassFill();   // the tint is the lens's own (or the fill's, without it)
+    }
+
+    private void InitLensPointer()
+    {
+        Island.MouseMove += (_, e) =>
+        {
+            if (FrostLens.Effect is GlassEffect lens && LiquidGlass && FrostHost.IsVisible)
+                UpdateLensLight(lens, e.GetPosition(Island));
+        };
+        Island.MouseLeave += (_, _) =>
+        {
+            if (FrostLens.Effect is GlassEffect lens) UpdateLensLight(lens, null);
+        };
+    }
+
+    private void UpdateLensLight(GlassEffect lens, Point? pointer)
+    {
+        var (x, y, brightness) = OneGlassOptics.RimLight(Island.Width, Island.Height,
+            pointer?.X ?? 0, pointer?.Y ?? 0,
+            pointer.HasValue && !Motion.Reduced && !_hidden && !_fullscreenHidden && !_gameFront);
+        var light = new Point4D(x, y, brightness, 0);
+        if (lens.Light != light) lens.Light = light;
     }
 
     // ---------------------------------------------------------------- the glass's tint
@@ -161,17 +189,21 @@ public partial class MainWindow
         if (FrostLens.Effect is not GlassEffect lens || w < 2 || h < 2) return;
         double rr = Math.Min(Radius(h), Math.Min(w, h) / 2);
         double bend = Math.Max(6, Math.Min(h * 0.4, 20));
-        lens.Geometry = new Point4D(w + 2 * band, h + 2 * band, band, rr);
-        // frosted in the middle; a band along the rim is clear and bends what's behind (pulled inwards, so it never
-        // runs off the picture), red a touch further than blue; colours 60 % richer
-        lens.Lens = new Point4D(bend, -bend * 1.1, -0.8, 1.6);
-        lens.Light = new Point4D(-0.3, -0.95, 0.1, 0);
+        var geometry = new Point4D(w + 2 * band, h + 2 * band, band, rr);
+        if (lens.Geometry != geometry) lens.Geometry = geometry;
+        // The same frosted core and clear rim, with at most a little more colour separation in motion.
+        double fringe = OneGlassOptics.Fringe(_w.Velocity, _h.Velocity, _px.Velocity + _edgeSlideX.Velocity,
+            _py.Velocity + _y.Velocity, Motion.Reduced || _gameFront || _fullscreenHidden || _hidden);
+        var optics = new Point4D(bend, -bend * 1.1, fringe, 1.6);
+        if (lens.Lens != optics) lens.Lens = optics;
+        UpdateLensLight(lens, Island.IsMouseOver && !Motion.Reduced ? System.Windows.Input.Mouse.GetPosition(Island) : null);
         // what the rim bends: the newest picture itself, the part of it that lies under the lens
         if (_frostBmp is not { } bmp || layers[_frostFront] is not { Width: > 1, Height: > 1 } pic) return;
         var clear = lens.Clear as ImageBrush;
         if (clear?.ImageSource != bmp) lens.Clear = clear = new ImageBrush(bmp) { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
         double sx = bmp.PixelWidth / pic.Width, sy = bmp.PixelHeight / pic.Height;
-        clear.Viewbox = new Rect(-Canvas.GetLeft(pic) * sx, -Canvas.GetTop(pic) * sy, (w + 2 * band) * sx, (h + 2 * band) * sy);
+        var viewbox = new Rect(-Canvas.GetLeft(pic) * sx, -Canvas.GetTop(pic) * sy, (w + 2 * band) * sx, (h + 2 * band) * sy);
+        if (clear.Viewbox != viewbox) clear.Viewbox = viewbox;
     }
 
     /// <summary>

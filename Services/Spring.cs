@@ -37,6 +37,24 @@ public sealed class Spring
         }
     }
 
+    // Exact critically damped integration for window dimensions; bound carried velocity at a retarget
+    // so a rapid reversal cannot produce a transient overshoot or a wrong-direction step.
+    public void StepMonotonic(double dt)
+    {
+        if (dt <= 0 || !double.IsFinite(dt) || Stiffness <= 0 || !double.IsFinite(Stiffness)) return;
+
+        double gap = Target - Value;
+        if (gap == 0) { Velocity = 0; return; }
+        double sign = Math.Sign(gap), distance = Math.Abs(gap), omega = Math.Sqrt(Stiffness);
+        double speed = Math.Clamp(sign * Velocity, 0, omega * distance);
+        double a = omega * distance - speed;
+        double decay = Math.Exp(-omega * dt);
+        double nextDistance = (distance + a * dt) * decay;
+        Value = Target - sign * Math.Min(distance, nextDistance);
+        Velocity = sign * (speed + omega * a * dt) * decay;
+        if (IsSettled) Snap(Target);
+    }
+
     public void Snap(double value)
     {
         Value = Target = value;

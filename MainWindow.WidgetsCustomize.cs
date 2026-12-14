@@ -96,6 +96,21 @@ public partial class MainWindow
 
     private Rect SnapRect(Rect r) => GridLayout.Snap(r, GridAt(r));
 
+    internal static Rect SlotSnapToWorkEdges(Rect widget, Rect work)
+    {
+        const double threshold=14;
+        static double Axis(double at,double size,double start,double extent)
+        {
+            if(size>extent)return at;
+            double end=start+extent-size;
+            double nearStart=Math.Abs(at-start),nearEnd=Math.Abs(at-end);
+            return Math.Min(nearStart,nearEnd)>threshold?at:nearStart<=nearEnd?start:end;
+        }
+        if(widget.IsEmpty||work.IsEmpty)return widget;
+        return new Rect(Axis(widget.X,widget.Width,work.X,work.Width),Axis(widget.Y,widget.Height,work.Y,work.Height),
+            widget.Width,widget.Height);
+    }
+
     private bool PlaceFree(Rect r, string? except) => GridLayout.Free(r, OthersThan(except), GalleryBlock);
 
     /// <summary>The free grid place nearest to where it was dropped (it never lands on top of another widget).</summary>
@@ -323,7 +338,7 @@ public partial class MainWindow
         _widgetEditor = null;
         oldEditor?.Close();
         if (!_widgets.TryGetValue(id, out var target)) return;
-        var kind = WidgetKinds.First(k => k.Id == id);
+        var kind = ResolveDesktopWidget(id)??throw new InvalidOperationException("Unknown desktop widget.");
         bool glass = WidgetGlass;
         var white = Brushes.White;
         var dim = new SolidColorBrush(Color.FromArgb(0xA8, 0xFF, 0xFF, 0xFF));
@@ -734,7 +749,7 @@ public partial class MainWindow
         int i = 0;
         foreach (var id in ids)
         {
-            if (_widgets.ContainsKey(id) || !OfferedWidgets.Any(k => k.Id == id)) continue;
+            if (_widgets.ContainsKey(id) || !OfferedWidgets.Any(k => k.Id == ResolveDesktopWidgetKind(id))) continue;
             AddWidget(id, pop: false);
             if (_widgets.TryGetValue(id, out var w)) Materialize(w, 70 * i++);
         }
@@ -749,7 +764,7 @@ public partial class MainWindow
             var icons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
             foreach (var id in ids)
             {
-                var k = WidgetKinds.First(x => x.Id == id);
+                var k = ResolveDesktopWidget(id)??throw new InvalidOperationException("Unknown desktop widget.");
                 var dot = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 4, 0), Background = Solid(0xFF, 0xFF, 0xFF, 0x22),
                                        Child = new TextBlock { Text = k.Icon, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 11, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
                 icons.Children.Add(dot);

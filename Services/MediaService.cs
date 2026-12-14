@@ -47,17 +47,14 @@ public sealed class MediaService
     private LegacyPlayers.Track? _legacy;
     private BitmapImage? _art;
     private bool _playing;
-    private TimeSpan _position, _duration;
-    private DateTimeOffset _positionAt;
+    private readonly MediaTimeline _timeline = new();
+    private long _propertiesIssued, _propertiesApplied, _seekGeneration;
 
     public event Action? Changed;
 
-    /// <summary>
-    /// A session the user picked (the widget's switcher): followed even while another one plays, until it goes away
-    /// or has been quiet for half a minute while another one plays.
-    /// </summary>
+    // The user's choice is authoritative while Windows still exposes that player.
     private string _chosen = "";
-    private DateTime _chosenQuietSince;
+    public string ChosenAppId { get { lock (_lock) return _chosen; } }
 
     /// <summary>Every app reporting to Windows media controls now: its media id, a name to show, whether it plays.</summary>
     public IReadOnlyList<(string AppId, string Name, bool Playing)> Sessions()
@@ -71,14 +68,23 @@ public sealed class MediaService
         catch (Exception e) { Log.Write("media sessions: " + e.Message); return []; }
     }
 
-    /// <summary>Follow this app's session (the widget's switcher).</summary>
+    /// <summary>Follow this app until its session closes, or use automatic selection with an empty id.</summary>
     public void Choose(string appId)
     {
-        var s = _manager?.GetSessions().FirstOrDefault(x => x.SourceAppUserModelId == appId);
-        if (s == null) return;
-        _chosen = appId;
-        _chosenQuietSince = default;
-        Attach(s);
+        try
+        {
+            var manager = _manager;
+            if (manager == null) return;
+            var sessions = manager.GetSessions();
+            var current = manager.GetCurrentSession();
+            lock (_lock)
+            {
+                if (appId.Length > 0 && !sessions.Any(s => SameApp(s.SourceAppUserModelId, appId))) return;
+                _chosen = appId;
+                SelectSession(sessions, current);
+            }
+        }
+        catch (Exception e) { Log.Error("media: choose", e); }
     }
 
     /// <summary>The next session after the one shown (wraps around).</summary>
@@ -103,7 +109,7 @@ public sealed class MediaService
                         : new MediaSnapshot(l.Title, l.Artist, L.T(l.App), l.App, null, l.Playing,
                             TimeSpan.Zero, default, TimeSpan.Zero);
                 }
-                return new MediaSnapshot(_title, _artist, _source, _appId, _art, _playing, _position, _positionAt, _duration) { Album = _album };
+                return new MediaSnapshot(_title, _artist, _source, _appId, _art, _playing, _timeline.Position, _timeline.UpdatedAt, _timeline.Duration) { Album = _album };
             }
         }
     }
@@ -115,34 +121,8 @@ public sealed class MediaService
     /// </summary>
     public void PollLegacy()
     {
-        // Windows' "current" session can be a paused tab while another app plays - follow the one that plays
-        if (_chosen.Length > 0 && _manager != null)
-        {
-            try
-            {
-                var sessions = _manager.GetSessions();
-                if (sessions.All(x => x.SourceAppUserModelId != _chosen)) _chosen = "";
-                else if (_playing) _chosenQuietSince = default;
-                else
-                {
-                    if (_chosenQuietSince == default) _chosenQuietSince = DateTime.Now;
-                    bool other = sessions.Any(x => x.SourceAppUserModelId != _chosen && x.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
-                    if (other && DateTime.Now - _chosenQuietSince > TimeSpan.FromSeconds(30)) { Log.Write("media: the chosen player has been quiet, following the one that plays"); _chosen = ""; }
-                }
-            }
-            catch { _chosen = ""; }
-        }
+        RefreshSelection();
         Refresh();
-        if (_manager != null && !_playing && _chosen.Length == 0)
-        {
-            try
-            {
-                var playing = _manager.GetSessions().FirstOrDefault(s =>
-                    s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing);
-                if (playing != null && playing != _session) Attach(playing);
-            }
-            catch (Exception ex) { Log.Error("media: sessions", ex); }
-        }
 
         if (_session != null) { _legacy = null; return; }
         var now = LegacyPlayers.Detect();
@@ -176,16 +156,82 @@ public sealed class MediaService
     public async Task InitAsync()
     {
         _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-        _manager.CurrentSessionChanged += (m, _) =>
+        _manager.CurrentSessionChanged += (_, _) => RefreshSelection();
+        RefreshSelection();
+    }
+
+    private void RefreshSelection()
+    {
+        var manager = _manager;
+        if (manager == null) return;
+        try
         {
-            // don't jump away from something that plays to a paused session
-            var cur = m.GetCurrentSession();
-            if (_chosen.Length > 0 && _session != null && cur?.SourceAppUserModelId != _chosen) return;
-            if (_playing && _session != null && cur != null && cur != _session &&
-                cur.GetPlaybackInfo().PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) return;
-            Attach(cur);
-        };
-        Attach(_manager.GetCurrentSession());
+            var sessions = manager.GetSessions();
+            var current = manager.GetCurrentSession();
+            lock (_lock) SelectSession(sessions, current);
+        }
+        catch (Exception e) { Log.Error("media: session selection", e); }
+    }
+
+    // Caller holds _lock, so a no-longer-current event cannot overwrite a manual choice.
+    private void SelectSession(IEnumerable<GlobalSystemMediaTransportControlsSession> sessions,
+        GlobalSystemMediaTransportControlsSession? current)
+    {
+        var preferred = current != null && SessionPlaying(current) ? current :
+            _session != null && sessions.Contains(_session) && SessionPlaying(_session) ? _session : null;
+        var next = SelectSession(sessions, preferred, current, _chosen, s => s.SourceAppUserModelId, SessionPlaying);
+        if (_chosen.Length > 0 && (next == null || !SameApp(next.SourceAppUserModelId, _chosen))) _chosen = "";
+        if (next != _session) Attach(next);
+    }
+
+    private static bool SameApp(string? a, string? b) =>
+        string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    internal static T? SelectSession<T>(IEnumerable<T> sessions, T? playing, T? current, string chosen,
+        Func<T, string?> id, Func<T, bool> isPlaying) where T : class
+    {
+        if (chosen.Length > 0)
+        {
+            // Prefer a playing session when one app exposes several, but retain its paused one
+            // rather than falling back to another app. Auto is an explicit menu action.
+            T? chosenSession = null;
+            foreach (var s in sessions)
+            {
+                if (!SameApp(id(s), chosen)) continue;
+                if (isPlaying(s)) return s;
+                if (s == current || chosenSession == null) chosenSession = s;
+            }
+            if (chosenSession != null) return chosenSession;
+        }
+        return PreferPlayingSession(sessions, playing != null && isPlaying(playing) ? playing : null, id, isPlaying)
+            ?? current ?? sessions.FirstOrDefault();
+    }
+
+    private static bool SessionPlaying(GlobalSystemMediaTransportControlsSession session) =>
+        session.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+
+
+
+    internal static bool IsSpotifySession(string? id) =>
+        string.Equals(id, "Spotify.exe", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(id, "Spotify", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(id, "SpotifyAB.SpotifyMusic_zpdnekdrzrea0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(id, "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", StringComparison.OrdinalIgnoreCase);
+
+    internal static T? PreferPlayingSession<T>(IEnumerable<T> sessions, T? playing,
+        Func<T,string?> id, Func<T,bool> isPlaying) where T : class
+    {
+        if (playing != null && IsSpotifySession(id(playing))) return playing;
+        T? fallback = playing;
+        foreach (var session in sessions)
+        {
+            bool spotify = IsSpotifySession(id(session));
+            if (!spotify && fallback != null) continue;
+            if (!isPlaying(session)) continue;
+            if (spotify) return session;
+            fallback = session;
+        }
+        return fallback;
     }
 
     private void Attach(GlobalSystemMediaTransportControlsSession? session)
@@ -204,8 +250,7 @@ public sealed class MediaService
             _art = null;
             _artKey = "";
             _playing = false;
-            _position = _duration = TimeSpan.Zero;
-            _positionAt = default;
+            _timeline.Reset();
 
             if (session != null)
             {
@@ -230,26 +275,16 @@ public sealed class MediaService
     {
         var s = _session;
         if (s == null || _manager == null) return;
-        bool alive;
-        try { alive = _manager.GetSessions().Any(x => x.SourceAppUserModelId == s.SourceAppUserModelId); }
-        catch { alive = false; }
-        if (!alive)
-        {
-            Log.Write("media: the shown player's session is gone, taking Windows' current one");
-            _chosen = "";
-            try { Attach(_manager.GetCurrentSession()); } catch (Exception e) { Log.Write("media: reattach: " + e.Message); }
-            return;
-        }
-        bool was, now;
+        bool changed;
         lock (_lock)
         {
             if (s != _session) return;
-            was = _playing;
+            bool wasPlaying = _playing;
             ReadPlayback(s);
-            now = _playing;
+            changed = ReadTimeline(s) || wasPlaying != _playing;
         }
-        if (was != now) Changed?.Invoke();
-        _ = ReadPropertiesAsync(s);   // every 2 s: the song may have changed unheard (Yandex Music never says); an unchanged cover isn't decoded again
+        if (changed) Changed?.Invoke();
+        _ = ReadPropertiesAsync(s);
     }
 
     private void OnPropertiesChanged(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e)
@@ -257,13 +292,18 @@ public sealed class MediaService
 
     private void OnPlaybackChanged(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e)
     {
-        lock (_lock) { if (s == _session) ReadPlayback(s); }
+        lock (_lock)
+        {
+            if (s != _session) return;
+            ReadPlayback(s);
+            ReadTimeline(s);
+        }
         Changed?.Invoke();
     }
 
     private void OnTimelineChanged(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e)
     {
-        lock (_lock) { if (s == _session) ReadTimeline(s); }
+        lock (_lock) { if (s != _session || !ReadTimeline(s)) return; }
         Changed?.Invoke();
     }
 
@@ -316,66 +356,71 @@ public sealed class MediaService
             _playing = info.PlaybackStatus ==
                        GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
 
-            // Freeze/unfreeze the extrapolated position at the moment state flips.
-            if (wasPlaying && !_playing && _positionAt != default)
-            {
-                _position += DateTimeOffset.Now - _positionAt;
-                _positionAt = DateTimeOffset.Now;
-            }
-            else if (!wasPlaying && _playing)
-            {
-                _positionAt = DateTimeOffset.Now;
-            }
+            if (wasPlaying != _playing) _timeline.PlaybackChanged(wasPlaying, DateTimeOffset.Now);
         }
         catch { /* session went away */ }
     }
 
-    private void ReadTimeline(GlobalSystemMediaTransportControlsSession s)
+    private bool ReadTimeline(GlobalSystemMediaTransportControlsSession s)
     {
         try
         {
             var t = s.GetTimelineProperties();
-            _position = t.Position;
-            _duration = t.EndTime - t.StartTime;
-            // Telegram gives no time of its last update (year 1601): the position is as of now, not run on for centuries
-            _positionAt = t.LastUpdatedTime.Year < 2000 ? DateTimeOffset.Now : t.LastUpdatedTime;
+            return _timeline.Observe(t.Position, t.EndTime - t.StartTime, t.LastUpdatedTime,
+                DateTimeOffset.Now, _playing);
         }
-        catch { /* session went away */ }
+        catch { return false; /* session went away */ }
     }
 
     private async Task ReadPropertiesAsync(GlobalSystemMediaTransportControlsSession s)
     {
+        long issued;
+        lock (_lock)
+        {
+            if (s != _session) return;
+            issued = ++_propertiesIssued;
+        }
         try
         {
             var props = await s.TryGetMediaPropertiesAsync();
             if (props == null) return;
-            // the cover is known by its bytes: read again unchanged it is not decoded again (no flicker, no new cover
-            // colour); changed — some players send the new cover a moment after the new title — it is taken
             var bytes = props.Thumbnail != null ? await ReadArtAsync(props.Thumbnail) : null;
             string artKey = bytes == null ? "" : ArtKey(bytes);
-            bool songChanged, artChanged;
+            bool decode;
             lock (_lock)
             {
-                if (s != _session) return;
-                songChanged = _title != (props.Title ?? "") || _artist != (props.Artist ?? "") || _album != (props.AlbumTitle ?? "");
-                artChanged = artKey != _artKey;
-                _title = props.Title ?? "";
-                _artist = props.Artist ?? "";
-                _album = props.AlbumTitle ?? "";
+                if (s != _session || issued < _propertiesApplied) return;
+                decode = artKey != _artKey && bytes != null;
             }
-            var art = artChanged && bytes != null ? DecodeArt(bytes) : null;
+            var art = decode ? DecodeArt(bytes!) : null;
+            var title = props.Title ?? "";
+            var artist = props.Artist ?? "";
+            var album = props.AlbumTitle ?? "";
+            bool songChanged, metadataChanged, artChanged;
             lock (_lock)
             {
-                if (s != _session) return;
-                if (artChanged) { _art = art; _artKey = artKey; }
+                if (s != _session || issued < _propertiesApplied) return;
+                // Older reads can finish after a newer track because thumbnail extraction is async.
+                _propertiesApplied = issued;
+                songChanged = _title != title || _artist != artist;
+                metadataChanged = songChanged || _album != album;
+                // An absent cover is common during a refresh; keep it unless the song changed.
+                artChanged = artKey != _artKey && (artKey.Length > 0 || songChanged);
+                if (songChanged && (_title.Length > 0 || _artist.Length > 0))
+                {
+                    _seekGeneration++;
+                    _timeline.TrackChanged(DateTimeOffset.Now);
+                    ReadTimeline(s);
+                }
+                (_title, _artist, _album) = (title, artist, album);
+                if (artChanged && (artKey.Length == 0 || art != null)) { _art = art; _artKey = artKey; }
             }
-            if (songChanged || artChanged) Changed?.Invoke();
-            // a new song with the old song's cover still: the player sends its cover late — look again shortly
+            if (metadataChanged || artChanged) Changed?.Invoke();
             if (songChanged && !artChanged && artKey.Length > 0) LookAgain(s, 1200, 3500);
         }
         catch
         {
-            if (s == _session) Changed?.Invoke();   // the session it attached to: show what is known (never a stale song)
+            if (s == _session) Changed?.Invoke();
         }
     }
 
@@ -474,14 +519,28 @@ public sealed class MediaService
 
     public async Task Seek(TimeSpan position)
     {
-        if (_session != null && IsOwn(_appId)) 
+        GlobalSystemMediaTransportControlsSession? s;
+        long generation;
+        lock (_lock)
         {
-            if (OwnSeek?.Invoke(position) != true) return;
-            lock (_lock) { _position = position; _positionAt = DateTimeOffset.Now; }   // Windows hears of it seconds later
-            Changed?.Invoke();
-            return;
+            s = _session;
+            generation = ++_seekGeneration;
         }
-        try { if (_session != null) await _session.TryChangePlaybackPositionAsync(position.Ticks); } catch (Exception ex) { Log.Write("media: seek: " + ex.GetType().Name + ": " + ex.Message); }
+        if (s == null) return;
+        try
+        {
+            bool accepted = IsOwn(s.SourceAppUserModelId ?? "")
+                ? OwnSeek?.Invoke(position) == true
+                : await s.TryChangePlaybackPositionAsync(position.Ticks);
+            if (!accepted) return;
+            lock (_lock)
+            {
+                if (s != _session || generation != _seekGeneration) return;
+                _timeline.Seeked(position, DateTimeOffset.Now);
+            }
+            Changed?.Invoke();
+        }
+        catch (Exception ex) { Log.Write("media: seek: " + ex.GetType().Name + ": " + ex.Message); }
     }
 
     /// <summary>The service open in One's own player window: Windows only sees "msedgewebview2.exe".</summary>

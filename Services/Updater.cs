@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Reflection;
@@ -17,19 +17,24 @@ public static class Updater
 {
     public const string Repo = "uvi0n/One";
     public const string PublisherPage = "https://github.com/uvi0n";
-    // Enable only when the uvi0n release and theme feeds are published and verified.
-    internal static bool ChannelConfigured => false;
+    private static readonly Uri LatestApi = new($"https://api.github.com/repos/{Repo}/releases/latest");
+    private const long MaxInstallerBytes = 512L * 1024 * 1024;
     public static string ReleasesPage => $"https://github.com/{Repo}/releases/latest";
 
-    public sealed record UpdateInfo(Version Version, string Tag, string? SetupUrl, long SetupSize, string? Sha256, string PageUrl);
+    public sealed record UpdateInfo(Version Version, string Tag, string? SetupUrl, long SetupSize, string? Sha256, string PageUrl)
+    {
+        public bool HasVerifiedInstaller => IsSha256(Sha256) && SetupSize is > 0 and <= MaxInstallerBytes &&
+            TryOfficialInstallerUri(SetupUrl, Tag, out _);
+    }
+    internal sealed record ReleaseCheck(UpdateInfo? Update, bool NoRelease);
 
     private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(10) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("One-Updater");   // GitHub requires a user agent; nothing personal in it
-        http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+
         return http;
     }
 
@@ -37,8 +42,9 @@ public static class Updater
     {
         get
         {
-            // ATOLL_FAKE_VERSION=1.0.0 pretends to be an older build (for testing the updater)
+#if DEBUG
             if (Version.TryParse(Environment.GetEnvironmentVariable("ATOLL_FAKE_VERSION"), out var fake)) return fake;
+#endif
             var v = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0);
             return new Version(v.Major, v.Minor, Math.Max(0, v.Build));
         }
@@ -76,10 +82,22 @@ public static class Updater
     public static bool CanSelfUpdate => Uninstaller.InstalledUninstaller != null && !Uninstaller.IsDevBuild;
 
     /// <summary>The newer release, or null when this is the latest.</summary>
-    public static async Task<UpdateInfo?> CheckAsync(CancellationToken ct = default)
+    public static async Task<UpdateInfo?> CheckAsync(CancellationToken ct = default) =>
+        (await CheckReleaseAsync(ct)).Update;
+
+    internal static Task<ReleaseCheck> CheckReleaseAsync(CancellationToken ct = default) =>
+        CheckReleaseAsync(Http, Current, IsPrerelease, ct);
+
+    internal static async Task<ReleaseCheck> CheckReleaseAsync(HttpClient client, Version current, bool prerelease, CancellationToken ct)
     {
-        if (!ChannelConfigured) return null;
-        return Parse(await Http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct), Current, IsPrerelease);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var request = new HttpRequestMessage(HttpMethod.Get, LatestApi);
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        using var response = await client.SendAsync(request, timeout.Token);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return new(null, true);
+        response.EnsureSuccessStatusCode();
+        return new(Parse(await response.Content.ReadAsStringAsync(timeout.Token), current, prerelease), false);
     }
 
     /// <summary>GitHub's answer about the latest release: the update, or null when it is not newer than <paramref name="current"/>.</summary>
@@ -87,70 +105,144 @@ public static class Updater
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
+        if ((root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) ||
+            (root.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True))
+            return null;
         var tag = root.GetProperty("tag_name").GetString() ?? "";
-        if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest)) return null;
+        if (!TryStableVersion(tag, out var latest)) return null;
         latest = new Version(latest.Major, latest.Minor, Math.Max(0, latest.Build));
         if (latest < current || latest == current && !prerelease) return null;   // a beta takes the release of its own number
 
         string? url = null, sha = null;
         long size = 0;
-        foreach (var asset in root.GetProperty("assets").EnumerateArray())
+        if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+        foreach (var asset in assets.EnumerateArray())
         {
-            var name = asset.GetProperty("name").GetString() ?? "";
-            if (!name.EndsWith("-setup.exe", StringComparison.OrdinalIgnoreCase)) continue;
-            url = asset.GetProperty("browser_download_url").GetString();
-            size = asset.GetProperty("size").GetInt64();
-            if (asset.TryGetProperty("digest", out var d) && d.GetString() is string digest && digest.StartsWith("sha256:"))
-                sha = digest["sha256:".Length..];
-            break;
+            if (!asset.TryGetProperty("browser_download_url",out var source) || source.ValueKind!=JsonValueKind.String ||
+                !TryOfficialInstallerUri(source.GetString(),tag,out var official) ||
+                !asset.TryGetProperty("name",out var name) || name.ValueKind!=JsonValueKind.String ||
+                !official.AbsolutePath.EndsWith("/"+name.GetString(),StringComparison.OrdinalIgnoreCase) ||
+                !asset.TryGetProperty("size",out var count) || count.ValueKind!=JsonValueKind.Number ||
+                !count.TryGetInt64(out long advertisedSize) || advertisedSize is <= 0 or > MaxInstallerBytes)
+                continue;
+            size = advertisedSize;
+            url = official.AbsoluteUri;
+            if (asset.TryGetProperty("digest",out var d) && d.ValueKind==JsonValueKind.String &&
+                d.GetString() is string digest && digest.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase) &&
+                IsSha256(digest[7..])) { sha=digest[7..]; break; }
         }
-        var page = root.TryGetProperty("html_url", out var h) ? h.GetString() ?? ReleasesPage : ReleasesPage;
-        return new UpdateInfo(latest, tag, url, size, sha, page);
+        // Never follow a page URL supplied in API JSON. Construct it from the validated tag.
+        return new UpdateInfo(latest, tag, url, size, sha, $"https://github.com/{Repo}/releases/tag/{tag}");
+    }
+
+    private static bool IsSha256(string? value) => value is { Length:64 } && value.All(Uri.IsHexDigit);
+
+    private static bool TryStableVersion(string tag, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Version? version)
+    {
+        string number = tag.StartsWith('v') || tag.StartsWith('V') ? tag[1..] : tag;
+        version=null;
+        if(number.Length is 0 or > 32 || !number.All(c=>char.IsAsciiDigit(c)||c=='.')) return false;
+        return Version.TryParse(number,out version) && version.Revision<0;
+    }
+
+    // Only the canonical repository and installer belonging to the advertised stable tag.
+    internal static bool TryOfficialInstallerUri(string? url, string tag,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Uri? uri)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
+            !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+            return false;
+
+        var prefix = $"/{Repo}/releases/download/";
+        var path = uri.AbsolutePath;
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var tail = path[prefix.Length..].Split('/');
+        if (tail.Length != 2 || !tail[0].Equals(tag, StringComparison.Ordinal)) return false;
+
+        var version = tag.StartsWith('v') || tag.StartsWith('V') ? tag[1..] : tag;
+        return TryStableVersion(tag, out _) &&
+            tail[1].Equals($"One-{version}-setup.exe", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Download the installer to a temp file and verify it. Reports 0..1.</summary>
-    public static async Task<string> DownloadAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken ct = default)
+    public static Task<string> DownloadAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken ct = default) =>
+        DownloadAsync(Http, info, progress, Path.GetTempPath(), ct);
+
+    internal static async Task<string> DownloadAsync(HttpClient client, UpdateInfo info, IProgress<double>? progress,
+        string tempRoot, CancellationToken ct)
     {
-        if (info.SetupUrl == null || !Uri.TryCreate(info.SetupUrl, UriKind.Absolute, out var uri) ||
-            uri.Scheme != Uri.UriSchemeHttps || !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        if (!TryOfficialInstallerUri(info.SetupUrl, info.Tag, out var uri))
             throw new InvalidOperationException("No installer in this release");
-
-        // no published digest = nothing to check the file against: never run an installer we can't verify
-        if (string.IsNullOrWhiteSpace(info.Sha256) || info.Sha256.Length != 64)
+        if (!IsSha256(info.Sha256))
             throw new InvalidOperationException("This release has no checksum to verify the installer with");
+        if (info.SetupSize is <= 0 or > MaxInstallerBytes)
+            throw new InvalidOperationException("Invalid installer length");
 
-        var path = Path.Combine(Path.GetTempPath(), $"One-{info.Version}-setup.exe");
-        using (var resp = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct))
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        ct=timeout.Token;
+        string path=Path.Combine(tempRoot,$"One-{info.Version}-{Guid.NewGuid():N}-setup.exe");
+        bool created=false;
+        try
         {
-            resp.EnsureSuccessStatusCode();
-            long total = resp.Content.Headers.ContentLength ?? info.SetupSize;
-            await using var src = await resp.Content.ReadAsStreamAsync(ct);
-            await using var dst = File.Create(path);
-            var buf = new byte[81920];
-            long done = 0;
-            int n;
-            while ((n = await src.ReadAsync(buf, ct)) > 0)
+            using var response=await OpenAssetAsync(client,uri,ct);
+            response.EnsureSuccessStatusCode();
+            if(response.Content.Headers.ContentLength is long length && length!=info.SetupSize)
+                throw new InvalidOperationException("The download length differs from the release");
+            using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            await using(var src=await response.Content.ReadAsStreamAsync(ct))
+            await using(var dst=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,useAsync:true))
             {
-                await dst.WriteAsync(buf.AsMemory(0, n), ct);
-                done += n;
-                if (total > 0) progress?.Report((double)done / total);
+                created=true; long done=0;
+                var buffer=new byte[81920];
+                int n;
+                while((n=await src.ReadAsync(buffer,ct))>0)
+                {
+                    if(done+n>info.SetupSize) throw new InvalidOperationException("Installer exceeds its published length");
+                    hash.AppendData(buffer,0,n);
+                    await dst.WriteAsync(buffer.AsMemory(0,n),ct);
+                    done+=n;
+                    progress?.Report((double)done/info.SetupSize);
+                }
+                if(done!=info.SetupSize) throw new InvalidOperationException("Incomplete installer download");
             }
-        }
-
-        // the file must be exactly what GitHub says it published
-        {
-            await using var f = File.OpenRead(path);
-            var hash = Convert.ToHexString(await SHA256.HashDataAsync(f, ct));
-            if (!hash.Equals(info.Sha256, StringComparison.OrdinalIgnoreCase))
-            {
-                File.Delete(path);
+            if(!Convert.ToHexString(hash.GetHashAndReset()).Equals(info.Sha256,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("The downloaded installer failed the integrity check");
-            }
+            return path;
         }
-        return path;
+        catch
+        {
+            if(created) try { File.Delete(path); } catch (Exception ex) when(ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
-    /// <summary>Run the installer quietly; it closes this app, updates it and starts it again.</summary>
-    public static void Install(string setupPath) =>
-        Process.Start(new ProcessStartInfo(setupPath, "/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1") { UseShellExecute = true });
+    private static async Task<HttpResponseMessage> OpenAssetAsync(HttpClient client, Uri uri, CancellationToken ct)
+    {
+        for(int hop=0;hop<=3;hop++)
+        {
+            var response=await client.GetAsync(uri,HttpCompletionOption.ResponseHeadersRead,ct);
+            if((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308)) return response;
+            var target=response.Headers.Location;
+            response.Dispose();
+            if(target==null || !IsReleaseCdn(target))
+                throw new InvalidOperationException("Unexpected release download redirect");
+            uri=target;
+        }
+        throw new InvalidOperationException("Too many release download redirects");
+    }
+
+    private static bool IsReleaseCdn(Uri uri) => uri.IsAbsoluteUri && uri.Scheme==Uri.UriSchemeHttps &&
+        uri.IsDefaultPort && uri.UserInfo.Length==0 && uri.Fragment.Length==0 &&
+        (uri.Host.Equals("release-assets.githubusercontent.com",StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.Equals("objects.githubusercontent.com",StringComparison.OrdinalIgnoreCase));
+
+    internal static bool WasInstallCancelled(int exitCode) => exitCode is 2 or 5;
+
+    /// <summary>Start the installer quietly and return its handle so a cancelled setup can be retried.</summary>
+    internal static Process Install(string setupPath) =>
+        Process.Start(new ProcessStartInfo(setupPath, "/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1") { UseShellExecute = true })
+        ?? throw new InvalidOperationException("The update installer did not start.");
 }

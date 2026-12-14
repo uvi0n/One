@@ -42,6 +42,34 @@ public sealed class MixHeadphoneClientTests
         Assert.Null(MixHeadphoneClient.ParseSnapshot(snapshot));
 
     [Fact]
+    public async Task WarmupOnlyReadsAndWaitsForTheInitiallyEmptyCatalog()
+    {
+        string name = "One.Mix.Warm." + Guid.NewGuid().ToString("N");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var server = ServeTwo();
+        var client = new MixHeadphoneClient(name);
+        var entries = await client.WarmAsync(meter: false).WaitAsync(stop.Token);
+        Assert.NotNull(entries);
+        Assert.Equal(84, entries["Spotify"].HeadphonesLevel);
+        Assert.Equal(new[] { "LIST", "LIST" }, await server.WaitAsync(stop.Token));
+
+        async Task<string?[]> ServeTwo()
+        {
+            var commands = new List<string?>();
+            foreach (string reply in new[] { "OK\n", "OK\nSpotify\t84\t9\t-\n" })
+            {
+                await using var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync(stop.Token);
+                using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
+                commands.Add(await reader.ReadLineAsync(stop.Token));
+                await pipe.WriteAsync(Encoding.UTF8.GetBytes(reply), stop.Token);
+            }
+            return commands.ToArray();
+        }
+    }
+
+    [Fact]
     public async Task SendsOnlyTheRequestedHeadphoneOperationToACurrentUserPipe()
     {
         string name = "One.Mix.Test." + Guid.NewGuid().ToString("N");

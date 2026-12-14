@@ -63,6 +63,73 @@ public class SettingsTests : IDisposable
     }
 
     [Fact]
+    public void UnreadableSettingsAreNotReplacedWhenTheStartupLockClears()
+    {
+        const string original = """{ "City": "Rivne" }""";
+        File.WriteAllText(Settings.FilePath, original);
+        Settings fallback;
+        using (File.Open(Settings.FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            fallback = Settings.Load();
+            Assert.False(Settings.FirstRun);
+        }
+
+        fallback.City = "Temporary value";
+        fallback.Save();
+        fallback.SaveSoon();
+        fallback.Flush();
+        Assert.Equal(original, File.ReadAllText(Settings.FilePath));
+        Assert.Equal("Rivne", Settings.Load().City);
+    }
+
+    [Theory]
+    [InlineData("{ bad JSON")]
+    [InlineData("null")]
+    public void InvalidSettingsAreLeftIntact(string original)
+    {
+        File.WriteAllText(Settings.FilePath, original);
+        var fallback = Settings.Load();
+        Assert.False(Settings.FirstRun);
+        fallback.Save();
+        Assert.Equal(original, File.ReadAllText(Settings.FilePath));
+    }
+
+    [Fact]
+    public void ATransientWriteLockRetriesWithoutAnotherSaveRequest()
+    {
+        File.WriteAllText(Settings.FilePath, """{ "City": "Old" }""");
+        var settings = Settings.Load();
+        using (File.Open(Settings.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            settings.City = "New";
+            settings.Save();
+            Assert.Contains("Old", File.ReadAllText(Settings.FilePath));
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => File.ReadAllText(Settings.FilePath).Contains("New"), 4000));
+        Assert.Equal("New", Settings.Load().City);
+    }
+
+    [Fact]
+    public void FlushRetriesTheLatestSnapshotNotAnEarlierFailedSave()
+    {
+        File.WriteAllText(Settings.FilePath, """{ "City": "Old" }""");
+        var settings = Settings.Load();
+        using (File.Open(Settings.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            settings.City = "Intermediate";
+            settings.Save();
+            settings.City = "Final";
+            settings.Save();
+            Assert.Contains("Old", File.ReadAllText(Settings.FilePath));
+        }
+
+        settings.Flush();
+        Assert.Equal("Final", Settings.Load().City);
+    }
+
+
+    [Fact]
     public void SafeModeKeepsTheUsersOwnValuesInTheFile()
     {
         var s = new Settings { Karaoke = true, Roundness = 40 };

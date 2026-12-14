@@ -153,7 +153,6 @@ sealed partial class MixForm {
         return mirrors.TryGetValue(key,out list)&&list.Count==1
             ? OneApplyHeadGain(key,list[0],requested,source) : requested;
     }
-    internal bool OneEngineHasWork { get {return OneBridgeDemand || BranchCount()>0;} }
     bool OneBridgeDemand { get {return NowMs()<oneBridgeUntil;} }
 
     static string OneProcessName(AppSource row){return Path.GetFileNameWithoutExtension(row.Path)??"";}
@@ -169,13 +168,6 @@ sealed partial class MixForm {
             if(now-oneLastScanAt>=1500){
                 oneLastScanAt=now;
                 RefreshApps();
-                oneHasSpare=false;
-                if(Id(ears)!="")try{
-                    using(var devices=new NAudio.CoreAudioApi.MMDeviceEnumerator()){
-                        string packed;
-                        oneHasSpare=EarLease.SpareName(devices,Id(ears),out packed)!=null;
-                    }
-                }catch{}
             }
             var reply=new StringBuilder("OK\n");
             int replyBytes=3;
@@ -195,7 +187,8 @@ sealed partial class MixForm {
                 else if(!earLevels.TryGetValue(row.Key,out level))level=SavedLevel(row,true);
                 int? desk=active?OneRoutedVolume(row.Key):(int?)null;
                 if(active)level=OneObserveVolume(row.Key,level,desk);
-                int flags=(can?1:0)|(active||pendingEar?2:0)|(pendingEar?4:0)|(row.CanAdjust?8:0)|(OneMeterDemand&&row.Signal?16:0);
+                bool awaiting=!active&&!pendingEar&&OneAwaitingSavedRoute(row,userLevels.For(row.Key)?.Head??-1);
+                int flags=(can?1:0)|(active||pendingEar?2:0)|(pendingEar||awaiting?4:0)|(row.CanAdjust?8:0)|(OneMeterDemand&&row.Signal?16:0);
                 string line=group.Key+"\t"+level.ToString(CultureInfo.InvariantCulture)+"\t"+
                     flags.ToString(CultureInfo.InvariantCulture)+"\t"+(desk.HasValue?desk.Value.ToString(CultureInfo.InvariantCulture):"-")+"\n";
                 int lineBytes=Encoding.UTF8.GetByteCount(line);
@@ -225,6 +218,8 @@ sealed partial class MixForm {
                 if(!input.HasValue||input.Value==0)return "ERR\n";
                 oneHeadTargets[target.Key]=OneVolumeCompensation.Target(input.Value,percent);
             }
+            if(!mirrors.ContainsKey(target.Key)&&!pendingSplits.ContainsKey(target.Key)&&
+                OneAwaitingSavedRoute(target,userLevels.For(target.Key)?.Head??-1))return "ERR\n";
             SetEar(target,percent);
             return "OK\n";
         }

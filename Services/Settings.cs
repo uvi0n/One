@@ -224,6 +224,7 @@ public sealed class Settings
     public bool? LiteGraphics { get; set; }
     public bool MixerHideSilent { get; set; }
     public bool MixerHideUnsupported { get; set; }
+    public bool WarnPeripheralBattery { get; set; }
     /// <summary>Tint strength over the frosted glass, 20…100 %.</summary>
     public int GlassTint { get; set; } = 72;
     /// <summary>Liquid glass: from clear (0) to nearly opaque (100). Its own value: GlassTint belongs to the other themes.</summary>
@@ -292,8 +293,15 @@ public sealed class Settings
 
     // behaviour
     public bool HideInFullscreen { get; set; } = true;
+    public bool FullscreenTaskbar { get; set; }
+    public bool EdgeStashOnDrag { get; set; }
+    public string EdgeStashSide { get; set; } = "";
+    public double EdgeStashX { get; set; }
+    public double EdgeStashY { get; set; }
     /// <summary>Attached to the top edge of the screen like a notch (true) or floating pill (false).</summary>
     public bool Docked { get; set; }
+    public bool OneWidgetStyle { get; set; }
+    public OneWidgetLayout? OneWidgetLayout { get; set; }
     public bool ExpandOnHover { get; set; } = true;
     /// <summary>A cursor flying onto the island over another window (a game, a hand on its way to the tabs) goes through it.</summary>
     public bool YieldToCursor { get; set; } = true;
@@ -464,6 +472,8 @@ public sealed class Settings
     public string MusicViz { get; set; } = "wave";
     /// <summary>Lyrics sync shift, ms (−500…+500, step 50): more = the lines come earlier.</summary>
     public int LyricsOffsetMs { get; set; }
+    public int IslandTransitionMs { get; set; } = IslandTransition.DefaultMs;
+
     public const int DefaultLyricsMotionMs = 700;
     public const int MaxLyricsMotionMs = 1200;
     public int LyricsMotionMs { get; set; } = DefaultLyricsMotionMs;
@@ -515,49 +525,73 @@ public sealed class Settings
         WidgetTheme = "liquid";
     }
 
+    // A runtime fallback created after an unreadable file has no authority to replace that file.
+    // Keep auto-saves and shutdown flushes in memory for this instance, even after the lock clears.
+    private bool _saveBlocked;
+    private static readonly int[] ReadRetryMs = [30, 90, 180];
+
     internal static Settings Load()
     {
         Settings s;
-        bool existed = File.Exists(FilePath);
-        FirstRun = !existed;
+        bool existed = false;
         string? plainKey = null;
         try
         {
-            if (existed)
+            string? text = ReadSettings(FilePath);
+            existed = text != null;
+            if (text == null) s = new Settings();
+            else
             {
-                var text = File.ReadAllText(FilePath);
-                s = JsonSerializer.Deserialize<Settings>(text) ?? new Settings();
-                // up to 2.0.0 the Gemini key was written as plain text
-                plainKey = (JsonNode.Parse(text) as JsonObject)?["GeminiVoiceApiKey"]?.GetValue<string>();
+                var document = JsonNode.Parse(text) as JsonObject
+                    ?? throw new JsonException("Settings must be a JSON object.");
+                s = document.Deserialize<Settings>()
+                    ?? throw new JsonException("Settings could not be deserialized.");
+                // Up to 2.0.0 the Gemini key was written in the clear.
+                if (document["GeminiVoiceApiKey"] is JsonValue legacyKey)
+                    legacyKey.TryGetValue<string>(out plainKey);
             }
-            else s = new Settings();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or System.Security.SecurityException)
         {
-            // kept aside before anything is written over it: alarms, to-dos, widgets, keys can be got back from it
-            string kept = "";
-            try { kept = FilePath + ".broken-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"); File.Copy(FilePath, kept, overwrite: false); }
-            catch (Exception copy) { kept = "not kept: " + copy.GetType().Name; }
-            Log.Write("settings: unreadable, starting fresh (" + ex.GetType().Name + "), the old file: " + kept);
-            s = new Settings();
+            existed = true;
+            s = new Settings { _saveBlocked = true };
+            Log.Write("settings: could not read (" + ex.GetType().Name + "); using temporary settings without changing the saved file");
+        }
+
+        FirstRun = !existed;
+        if (!existed) s.ApplyOneDefaultAppearance();
+        if (existed) s.Onboarded = true;   // people who already use it never get the welcome steps
+        if (s.Version < CurrentVersion)
+        {
+            // v3: glass was unreadable and the waves too much; make it solid and calm.
+            s.GlassOpacity = 1;
+            s.LiquidWaves = false;
+            s.Version = CurrentVersion;
         }
         if (!string.IsNullOrEmpty(plainKey))
         {
             if (s.GeminiVoiceApiKey.Length == 0) s.GeminiVoiceApiKey = plainKey;
             s.Save();   // written again without the plain key
         }
-
-        if (!existed) s.ApplyOneDefaultAppearance();
-        if (existed) s.Onboarded = true;   // people who already use it never get the welcome steps
-        if (s.Version < CurrentVersion)
-        {
-            // v3: glass was unreadable and the waves too much → solid & calm
-            s.GlassOpacity = 1;
-            s.LiquidWaves = false;
-            s.Version = CurrentVersion;
-        }
         return s;
     }
+
+    private static string? ReadSettings(string path)
+    {
+        // File.Exists returns false for some errors. Try the read itself to distinguish a
+        // new profile from a profile that Windows won't let us read.
+        for (int attempt = 0; ; attempt++)
+        {
+            try { return File.ReadAllText(path); }
+            catch (FileNotFoundException) when (attempt == 0) { return null; }
+            catch (DirectoryNotFoundException) when (attempt == 0) { return null; }
+            catch (IOException) when (attempt < ReadRetryMs.Length)
+            {
+                Thread.Sleep(ReadRetryMs[attempt]);
+            }
+        }
+    }
+
 
     // ------------------------------------------------------------------ --safe
 
@@ -597,12 +631,19 @@ public sealed class Settings
     private Timer? _saveSoon;
     private int _saveSoonPending;
 
+    private static readonly int[] WriteRetryMs = [150, 350, 750];
+    private Timer? _writeRetry;
+    private (string Path, string Json)? _pendingWrite;
+    private int _writeFailures;
+    private long _snapshotVersion, _submittedVersion;
+
     public void Save()
     {
         Interlocked.Exchange(ref _saveSoonPending, 0);
         _saveSoon?.Change(Timeout.Infinite, Timeout.Infinite);
-        if (ReadOnly) return;
-        Write(Snapshot());
+        if (ReadOnly || _saveBlocked) return;
+        long version = Interlocked.Increment(ref _snapshotVersion);
+        SubmitSnapshot(version, Snapshot());
     }
 
     /// <summary>
@@ -611,28 +652,32 @@ public sealed class Settings
     /// </summary>
     public void SaveSoon()
     {
-        if (ReadOnly) return;
+        if (ReadOnly || _saveBlocked) return;
         Interlocked.Exchange(ref _saveSoonPending, 1);
         _saveSoon ??= new Timer(_ => SaveSoonNow());
         _saveSoon.Change(500, Timeout.Infinite);
     }
 
-    /// <summary>A pending <see cref="SaveSoon"/> is written now (on exit).</summary>
+    /// <summary>Save the pending debounce, or give a pending disk write one last attempt.</summary>
     public void Flush()
     {
+        if (ReadOnly || _saveBlocked) return;
         if (Interlocked.Exchange(ref _saveSoonPending, 0) == 1) Save();
+        else RetryPendingWrite();
     }
 
     private void SaveSoonNow()
     {
-        if (Interlocked.Exchange(ref _saveSoonPending, 0) == 0) return;
-        // the values are read where they are changed (the UI thread), the file is written here
+        if (Interlocked.Exchange(ref _saveSoonPending, 0) == 0 || ReadOnly || _saveBlocked) return;
+        long version = Interlocked.Increment(ref _snapshotVersion);
+        // The values are read where they are changed (the UI thread); the disk write runs here.
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         string? json = null;
         try { json = dispatcher == null || dispatcher.CheckAccess() ? Snapshot() : dispatcher.Invoke(Snapshot); }
         catch (Exception ex) { Log.Write("settings: save soon: " + ex.GetType().Name); }
-        if (json != null) Write(json);
+        if (json != null) SubmitSnapshot(version, json);
     }
+
 
     private string Snapshot()
     {
@@ -643,19 +688,50 @@ public sealed class Settings
         return json.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
-    private static void Write(string json)
+    private void SubmitSnapshot(long version, string json)
     {
         lock (WriteLock)
         {
-            try
+            if (ReadOnly || _saveBlocked || version < _submittedVersion) return;
+            _submittedVersion = version;
+            _pendingWrite = (FilePath, json);
+            _writeFailures = 0;
+            WritePendingLocked();
+        }
+    }
+
+    private void RetryPendingWrite()
+    {
+        lock (WriteLock) WritePendingLocked();
+    }
+
+    private void WritePendingLocked()
+    {
+        _writeRetry?.Change(Timeout.Infinite, Timeout.Infinite);
+        if (ReadOnly || _saveBlocked || _pendingWrite is not { } pending) return;
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(pending.Path)!);
+            // Write alongside the destination and atomically rename so a partial write never replaces it.
+            var tmp = pending.Path + ".tmp";
+            File.WriteAllText(tmp, pending.Json);
+            File.Move(tmp, pending.Path, overwrite: true);
+            _pendingWrite = null;
+        }
+        // Windows may report a locked rename as access denied rather than a sharing violation.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (_writeFailures < WriteRetryMs.Length)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                // write to a temp file and swap: a kill in the middle can't leave a half-written settings file
-                var tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, json);
-                File.Move(tmp, FilePath, overwrite: true);
+                _writeRetry ??= new Timer(_ => RetryPendingWrite());
+                _writeRetry.Change(WriteRetryMs[_writeFailures++], Timeout.Infinite);
             }
-            catch (Exception ex) { Log.Write("settings: not saved (" + ex.GetType().Name + ")"); }
+            else Log.Write("settings: not saved after retries (" + ex.GetType().Name + ")");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("settings: not saved (" + ex.GetType().Name + ")");
         }
     }
 }

@@ -21,6 +21,11 @@ public partial class MainWindow
     private string _mixerKey = "";
     private bool _mixerLoading, _mixReading, _mixAvailable;
     private long _mixReadAt, _mixNextDragRead;
+    private List<AudioService.AppSound> _mixerNativeRows = [];
+    private bool _mixerNativeWorking;
+    private long _mixerNativeNext;
+    private int _mixerNativeGeneration;
+    private (bool Meter, bool Adjustable) _mixerNativeFlags;
     private string? _mixError;
     private const string MixUnavailable = "Встроенный аудиомодуль One сейчас недоступен.";
 
@@ -35,13 +40,16 @@ public partial class MainWindow
         bool filtered = filterSilent || filterUnsupported;
         MixerHideSilentButton.Opacity = filterSilent ? 1 : .55;
         MixerHideUnsupportedButton.Opacity = filterUnsupported ? 1 : .55;
+        if (_demoMedia == null && !App.TestRun && !Settings.ReadOnly && MixerCanPoll && !_mixerNativeWorking && Environment.TickCount64 >= _mixerNativeNext)
+            _ = SampleMixerNativeAsync(filterSilent, filterUnsupported);
+        if (_demoMedia == null && _mixerNativeRows.Count != 0 && _mixerNativeFlags != (filterSilent, filterUnsupported)) return;
         List<AudioService.AppSound> apps = _demoMedia != null
             ? [new("Spotify", 0.8f, false), new("Discord", 0.6f, false), new("chrome", 0.45f, false)]
-            : _audio.AppSounds(filterSilent, filtered ? 45 : 8, filterUnsupported);
+            : [.._mixerNativeRows];
         // A split application can disappear from the default endpoint. Keep its actual Mix row visible.
         if (_demoMedia == null && _mixAvailable)
             foreach (var app in _mixApps.Values)
-                if ((filtered || apps.Count < 8) && app.Split && !apps.Any(a => a.Name.Equals(app.Name, StringComparison.OrdinalIgnoreCase)))
+                if (IncludeInOneMixer(app.Name) && (filtered || apps.Count < 8) && app.Split && !apps.Any(a => a.Name.Equals(app.Name, StringComparison.OrdinalIgnoreCase)))
                     apps.Add(new AudioService.AppSound(app.Name, 0, false));
 
         if (filterSilent && _demoMedia == null)
@@ -104,13 +112,13 @@ public partial class MainWindow
                     row.PcValue.Text = split && !desk ? "—" : $"{row.Pc.Value:0}%";
                 }
                 bool sourceSilent = split && desk && mix!.DesktopLevel == 0;
-                row.Headphones.IsEnabled = ear && !sourceSilent;
+                row.Headphones.IsEnabled = ear && !sourceSilent && (mix?.Pending != true || row.Headphones.IsDragging);
                 row.Headphones.ToolTip = _mixError != null ? L.T(_mixError) :
                     !_mixAvailable && _demoMedia == null ? L.T(_mixHeadphones.UnavailableReason ?? MixUnavailable) :
                     !ear ? L.T("Для этого приложения отдельный звук в наушниках недоступен.") :
                     mix?.Pending == true ? L.T("Подключаю отдельный звук приложения…") :
                     sourceSilent ? L.T("Подними звук ПК выше 0%, чтобы усилить наушники.") :
-                    mix is { Split: false } ? L.T("Сдвинь ползунок, чтобы подключить отдельный звук приложения.") :
+                    mix is { Split: false } ? L.T("При первом подключении Windows может на мгновение прервать звук. Дальше One подключит это приложение сам.") :
                     L.T("Усиление наушников автоматически компенсирует изменение громкости ПК.");
                 if (!row.Headphones.IsDragging && !_mixAdjusting.Contains("H:" + app.Name))
                 {
@@ -123,6 +131,32 @@ public partial class MainWindow
         finally { _mixerLoading = false; }
     }
 
+    private async Task SampleMixerNativeAsync(bool meter, bool adjustable)
+    {
+        int generation = _mixerNativeGeneration;
+        _mixerNativeWorking = true;
+        _mixerNativeNext = Environment.TickCount64 + 750;
+        try
+        {
+            var rows = await Task.Run(() => AudioService.SnapshotAppSounds(meter, meter || adjustable ? 45 : 8, adjustable, IncludeInOneMixer));
+            if (_shutDown || generation != _mixerNativeGeneration) return;
+            _mixerNativeFlags = (meter, adjustable);
+            _mixerNativeRows = rows;
+        }
+        catch (Exception ex)
+        {
+            _mixerNativeNext = Environment.TickCount64 + 1500;
+            Log.Error("audio: mixer snapshot", ex);
+            return;
+        }
+        finally { _mixerNativeWorking = false; }
+        if (_mixerNativeFlags != (_settings.MixerHideSilent, _settings.MixerHideUnsupported))
+            _mixerNativeNext = 0;
+        else
+            _mixerNativeNext = Math.Max(_mixerNativeNext, Environment.TickCount64 + 100);
+        if (MixerCanPoll) RefreshMixer();
+    }
+
     private void MixerFilter_Click(object sender, RoutedEventArgs e)
     {
         if (ReferenceEquals(sender, MixerHideSilentButton))
@@ -133,18 +167,29 @@ public partial class MainWindow
         }
         else _settings.MixerHideUnsupported = !_settings.MixerHideUnsupported;
         _settings.SaveSoon();
+        _mixerNativeNext = 0;
         RefreshMixer();
     }
 
-    private bool MixerCanPoll => IsVisible && _mode == Mode.Expanded && TabSystem.IsChecked == true;
+    // The verified executable is "Stream Dock AJAZZ.exe"; hiding its session never changes its audio.
+    internal static bool IncludeInOneMixer(string name) =>
+        !string.Equals(name.Trim(), "Stream Dock AJAZZ", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(name.Trim(), "Stream Dock AJAZZ.exe", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(name.Trim(), "One.MixEngine", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(name.Trim(), "One.MixEngine.exe", StringComparison.OrdinalIgnoreCase);
 
-    private async Task RefreshMixHeadphonesAsync()
+    private bool MixerCanPoll => IsVisible && _mode == Mode.Expanded && TabSystem.IsChecked == true && SystemOverview.IsVisible;
+
+    private async Task RefreshMixHeadphonesAsync(bool warm = false)
     {
+        if (_mixReading || _shutDown || Settings.ReadOnly || App.TestRun) return;
         _mixReading = true;
         _mixReadAt = Environment.TickCount64 + 1500;
         try
         {
-            var apps = await _mixHeadphones.ListAsync(_settings.MixerHideSilent);
+            bool meter = _settings.MixerHideSilent;
+            var apps = warm ? await Task.Run(() => _mixHeadphones.WarmAsync(meter)) : await _mixHeadphones.ListAsync(meter);
+            if (_shutDown) return;
             _mixAvailable = apps != null;
             // Keep the last known split flag on disconnect: never fall back to adjusting two buses.
             if (apps != null) _mixApps = apps;
@@ -177,13 +222,25 @@ public partial class MainWindow
                     }
                 }
                 else if (!_mixAdjusting.Contains("H:" + name))
-                    _audio.SetAppVolume(name, next / 100f);
+                {
+                    float volume = next / 100f;
+                    _audio.SetAppVolume(name, volume);
+                    EditMixerNativeRow(name, row => row with { Volume = volume });
+                }
                 await Task.Delay(32);
             }
         }
         finally { _mixAdjusting.Remove(key); }
         if (MixerCanPoll && !_mixReading && Environment.TickCount64 >= _mixReadAt)
             _ = RefreshMixHeadphonesAsync();
+    }
+
+    private void EditMixerNativeRow(string name, Func<AudioService.AppSound, AudioService.AppSound> change)
+    {
+        _mixerNativeGeneration++;
+        _mixerNativeNext = 0;
+        int index = _mixerNativeRows.FindIndex(row => row.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (index >= 0) _mixerNativeRows[index] = change(_mixerNativeRows[index]);
     }
 
     private static Grid MixerGrid()
@@ -234,7 +291,11 @@ public partial class MainWindow
         };
         mute.Click += (_, _) =>
         {
-            if (_demoMedia == null && (!_mixApps.TryGetValue(name, out var app) || !app.Split)) _audio.ToggleAppSoundMute(name);
+            if (_demoMedia == null && (!_mixApps.TryGetValue(name, out var app) || !app.Split))
+            {
+                _audio.ToggleAppSoundMute(name);
+                EditMixerNativeRow(name, row => row with { Muted = !row.Muted });
+            }
             RefreshMixer();
         };
         var row = MixerGrid();

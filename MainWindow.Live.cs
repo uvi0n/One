@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -19,7 +19,7 @@ public partial class MainWindow
     private readonly NotificationMirror _notifications = new();
 
     private PrivacyMonitor.Usage _privacy = new([], []);
-    private bool _discordInCall, _discordSpeaking;
+    private bool _discordInCall, _discordSpeaking, _discordMicMuted;
     private CalendarService.Event? _soonEvent;
     private readonly HashSet<string> _eventNotified = [];
     private int _unread;
@@ -87,7 +87,6 @@ public partial class MainWindow
         WatchTyping();
         UpdateIdleDim();
         _timer.Tick();
-        UpdateEyesVisibility();
 
         string? icon = null, text = null;
         double ring = -1;
@@ -117,7 +116,7 @@ public partial class MainWindow
             }
             if (_discordInCall && _settings.ShowDiscordCall && !DiscordBeside)
                 lives.Add(("discord", "\uE7F6",
-                           _audio.MicMuted == true ? L.T("Discord · микрофон выкл") : _discordSpeaking ? L.T("Discord · говорят") : L.T("Discord · в канале"),
+                           _discordMicMuted ? L.T("Discord · микрофон выкл") : _discordSpeaking ? L.T("Discord · говорят") : L.T("Discord · в канале"),
                            _discordSpeaking ? 1 : 0, new SolidColorBrush(Color.FromRgb(0x58, 0x65, 0xF2))));
             if (_downloads.Current is { } d)
                 lives.Add(("download", "\uE896",
@@ -134,25 +133,30 @@ public partial class MainWindow
             if (_lastMedia?.IsPlaying == true)
             {
                 string? karaoke = _settings.Karaoke && !NoKaraokeHere && _currentLyrics?.Synced == true && LyricCur.Text is { Length: > 0 } line && line != "♪" ? line : null;   // the whole line: the island grows to fit it
-                lives.Add(("music", null, karaoke, -1, ringBrush));   // the cover, the equaliser and the eyes
+                lives.Insert(0, ("music", null, karaoke, -1, ringBrush));   // the cover, the equaliser and the eyes
             }
             if (_sleep.Active) lives.Add(("sleep", "", SleepPillText(), SleepProgress(), _sleepBrush));
         }
         if (_atelier && _atelierPart == "clock") lives.Clear();   // the Atelier shows the clock itself, not what covers it
-        var pick = lives.FirstOrDefault(l => l.Id == _liveChoice);
-        if (pick.Id == null) { pick = lives.FirstOrDefault(); if (_liveChoice != null && lives.All(l => l.Id != _liveChoice)) _liveChoice = null; }
-        _liveIds = lives.Select(l => l.Id).ToList();
+        var ids = lives.Select(l => l.Id).ToArray();
+        if (!_liveIds.SequenceEqual(ids)) _liveIds = [.. ids];
+        bool musicActive = _liveIds.Contains("music");
+        if ((musicActive && !_liveMusicActive) || _liveChoice != null && !_liveIds.Contains(_liveChoice)) _liveChoice = null;
+        _liveMusicActive = musicActive;
+        string? selected = PickLiveActivity(_liveIds, _liveChoice);
+        var pick = lives.FirstOrDefault(l => l.Id == selected);
         if (pick.Id != null) { icon = pick.Icon; text = pick.Text; ring = pick.Ring; ringBrush = pick.Brush; }
         UpdateLiveDots(pick.Id);
         // The separate call pill is intentionally not presented during normal operation.
 
         LiveSlot.Visibility = icon != null ? Visibility.Visible : Visibility.Collapsed;
+        UpdateEyesVisibility();
         if (icon != null)
         {
             LiveIcon.Text = icon;
             LiveRing.Stroke = ringBrush;
             LiveRing.Data = ring > 0 ? RingGeometry(22, 2.5, ring) : null;
-            Eyes.Visibility = MiniArt.Visibility = Visibility.Collapsed;
+            // Artwork and character visibility follow the selected slot.
         }
         // karaoke has its own view (light running over the words, lines springing in); anything else is plain text
         bool kara = pick.Id == "music" && text != null && _mode == Mode.Compact;
@@ -160,7 +164,7 @@ public partial class MainWindow
         {
             Karaoke.Visibility = kara ? Visibility.Visible : Visibility.Collapsed;
             CompactTime.Visibility = kara ? Visibility.Collapsed : Visibility.Visible;
-            if (!kara) MorphSprings(grow: true);   // back to the island's usual width spring
+            if (!kara) MorphSprings();   // back to the island's usual width spring
         }
         if (kara) Karaoke.Tint = _albumColor;
         else if (text != null)
@@ -194,8 +198,16 @@ public partial class MainWindow
         if (_mode == Mode.Expanded && TabTimer.IsChecked == true) UpdateTimerPage();
     }
 
+    private bool _liveMusicActive;
     private string? _liveChoice;            // the activity the user switched to with the wheel
     private List<string> _liveIds = [];
+
+    // Music wins automatic selection; an explicit wheel or timer selection remains available.
+    internal static string? PickLiveActivity(IReadOnlyList<string> ids, string? choice) =>
+        choice != null && ids.Contains(choice) ? choice : ids.Contains("music") ? "music" : ids.FirstOrDefault();
+
+    private string? _liveDotsSelection;
+    private List<string>? _liveDotsIds;
 
     /// <summary>Wheel over the folded pill: next activity (or the previous one).</summary>
     private void SwitchLive(int step)
@@ -211,9 +223,12 @@ public partial class MainWindow
     /// <summary>Small dots under the pill's content: how many activities there are and which one is shown.</summary>
     private void UpdateLiveDots(string? current)
     {
+        var visible = _liveIds.Count > 1 && _mode == Mode.Compact && !Vertical && !IsOneWidgetStyle;
+        LiveDots.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (!visible || ReferenceEquals(_liveDotsIds, _liveIds) && _liveDotsSelection == current) return;
+        _liveDotsIds = _liveIds;
+        _liveDotsSelection = current;
         LiveDots.Children.Clear();
-        LiveDots.Visibility = _liveIds.Count > 1 && _mode == Mode.Compact && !Vertical ? Visibility.Visible : Visibility.Collapsed;
-        if (_liveIds.Count < 2) return;
         foreach (var id in _liveIds)
         {
             var dot = new System.Windows.Shapes.Ellipse { Width = id == current ? 5 : 3.5, Height = id == current ? 5 : 3.5, Margin = new Thickness(1.5, 0, 1.5, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -240,6 +255,23 @@ public partial class MainWindow
     }
 
     // ================================================================ every second
+
+    private bool _privacyProbeBusy;
+    private async void QueuePrivacyProbe()
+    {
+        if (_demoMedia != null) { _privacy = new([], []); return; }
+        if (_privacyProbeBusy || _shutDown) return;
+        _privacyProbeBusy = true;
+        try
+        {
+            // ConsentStore can point at disconnected volumes and slow processes.
+            // Only deliver the completed snapshot on the UI dispatcher.
+            var result = await Task.Run(PrivacyMonitor.Read);
+            if (!_shutDown && _demoMedia == null) _privacy = result;
+        }
+        catch (Exception ex) { Log.Error("privacy: background probe", ex); }
+        finally { _privacyProbeBusy = false; }
+    }
 
     private async Task SlowTick()
     {
@@ -274,7 +306,7 @@ public partial class MainWindow
         WatchMonitor();
         if (_slowCount % 2 == 1) WatchMessengerTitles();
         if (_slowCount % 2 == 0 || _demoMedia != null)
-            _privacy = _demoMedia != null ? new([], []) : PrivacyMonitor.Read(); // demo shows nothing real
+            QueuePrivacyProbe();
 
         // forgotten paused media disappears after a while
         if (_lastMedia != null && PausedTooLong) UpdateMediaUi();
@@ -287,24 +319,26 @@ public partial class MainWindow
             _callProbeBusy = true;
             _ = Task.Run(() =>
             {
-                bool inCall = false, speaking = false;
+                bool inCall = false, speaking = false, muted = false;
                 try
                 {
                     inCall = _audioProbe.AppsRecording().Any(a => a.Contains("discord", StringComparison.OrdinalIgnoreCase)) &&
                              Running("Discord");
                     speaking = inCall && _audioProbe.AppState("discord").Peak > 0.03;
+                    muted = inCall && _audioProbe.MicMuted == true;
                 }
                 catch (Exception ex) { Log.Error("discord: call probe", ex); }
-                return (inCall, speaking);
+                return (inCall, speaking, muted);
             }).ContinueWith(t =>
             {
                 _callProbeBusy = false;
                 if (_liveDemo || t.IsFaulted) return;
-                var (inCall, speaking) = t.Result;
+                var (inCall, speaking, muted) = t.Result;
                 // one missed reading is not the end of a call (the microphone stream blinks when devices switch)
                 if (inCall) { _discordInCall = true; _callMisses = 0; }
                 else if (++_callMisses >= 2) _discordInCall = false;
                 _discordSpeaking = _discordInCall && speaking;
+                _discordMicMuted = _discordInCall && muted;
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
         if (_liveDemo) _discordInCall = _discordSpeaking = _demoDiscord;
@@ -316,7 +350,11 @@ public partial class MainWindow
         if (_slowCount % 2 == 0 && _settings.MirrorNotifications) await Measure("notifications", PollNotificationsAsync);
         if (_slowCount % 900 == 0) _ = _calendar.RefreshAsync();
         TrackHabits();
-        if (_slowCount % 30 == 1) WatchBattery();
+        if (_slowCount % 30 == 1)
+        {
+            WatchBattery();
+            if (_settings.WarnPeripheralBattery) _ = RefreshPeripheralBatteryAsync();
+        }
         if (_slowCount % 30 == 0 && _settings.CaptureHidden == null)   // NVIDIA's recorder may start later
         {
             bool was = _excluded == true;
@@ -324,16 +362,16 @@ public partial class MainWindow
             if (was != (_excluded == true)) { CaptureFrost(); UpdateGlassFill(); }
         }
 
-        bool systemVisible = _mode == Mode.Expanded && TabSystem.IsChecked == true;
+        bool systemVisible = _mode == Mode.Expanded && TabSystem.IsChecked == true && SystemOverview.IsVisible;
         // the pill's own line shows the load or the temperatures: read them for it too (the sensors every few seconds)
         bool pillTemps = PillWants("cputemp", "gputemp") && _slowCount % 4 == 0;
-        if ((_gameMode || systemVisible || pillTemps || PillWants("cpu", "gpu", "ram")) && !_statsBusy)
+        if ((_gameMode || systemVisible || pillTemps || OneWidgetNeedsStats || PillWants("cpu", "gpu", "ram")) && !_statsBusy)
         {
             _statsBusy = true;
             await Task.Run(_stats.Sample);
             if (systemVisible || pillTemps) _sensors = await Task.Run(HardwareSensors.Read);
             _statsBusy = false;
-            if (systemVisible) await RefreshSystemAsync(full: false);
+            if (systemVisible) await RefreshSystemAsync();
         }
     }
 
@@ -446,7 +484,6 @@ public partial class MainWindow
 
     // ================================================================ System tab
 
-    private DateTime _batteryAt;
     private HardwareSensors.Reading? _sensors;
     private bool _gpuFanSeen;
 
@@ -460,7 +497,7 @@ public partial class MainWindow
         return string.Join(" · ", parts);
     }
 
-    private async Task RefreshSystemAsync(bool full)
+    private Task RefreshSystemAsync()
     {
         if (_stats.Last == null && !_statsBusy)
         {
@@ -490,66 +527,8 @@ public partial class MainWindow
         }
 
         RefreshMixer();
-        DiscordStatus.Text = _discordInCall ? (_discordSpeaking ? L.T("В канале · кто-то говорит") : L.T("В голосовом канале")) : L.T("Не в голосовом канале");
-        DiscordBadge.Opacity = _discordInCall ? 1 : 0.5;
-        var mic = _audio.MicMuted;
-        MicMuteButton.Content = mic == true ? L.T("Микрофон: выкл") : L.T("Микрофон: вкл");
-        var discord = _audio.AppState("discord");
-        DiscordMuteButton.Content = !discord.Found ? L.T("Discord не запущен") : discord.Muted ? L.T("Звук Discord: выкл") : L.T("Звук Discord: вкл");
-        DiscordMuteButton.IsEnabled = discord.Found;
-
-        FocusStatus.Text = FocusMode.IsOn
-            ? L.F("До {0:HH:mm} · баннеры Windows скрыты", FocusMode.Until)
-            : L.T("Выключено");
-
-        var parts = new List<string>();
-        if (_privacy.Mic.Count > 0) parts.Add("🎙 " + string.Join(", ", _privacy.Mic));
-        if (_privacy.Camera.Count > 0) parts.Add("📷 " + string.Join(", ", _privacy.Camera));
-        PrivacyText.Text = parts.Count > 0 ? string.Join("\n", parts) : L.T("Никто не использует");
-
-        if (full && DateTime.Now - _batteryAt > TimeSpan.FromSeconds(30))
-        {
-            _batteryAt = DateTime.Now;
-            BatteryText.Text = L.T("Проверяю…");
-            var check = Task.Run(async () =>
-            {
-                var list = await HeadsetBattery.ReadFromGHubAsync();
-                if (list.Count == 0 && HeadsetBattery.Read() is { } r) list.Add(r);
-                return list;
-            });
-            // never leave "Проверяю…" hanging
-            var readings = await Task.WhenAny(check, Task.Delay(6000)) == check ? check.Result : [];
-            bool g435 = await Task.Run(() => HeadsetBattery.HasDevice(0x0ACB));
-            BatteryText.Text = readings.Count > 0
-                ? string.Join("\n", readings.Select(x => $"{x.Device}: {x.Percent}%{(x.Charging ? " ⚡" : "")}"))
-                : g435
-                    ? L.T("Logitech G435 не передаёт заряд компьютеру — даже G HUB его не показывает. Здесь появятся устройства, которые умеют сообщать заряд.")
-                    : L.T("Нет устройств, которые сообщают заряд.");
-            if (_demoMedia != null) BatteryText.Text = L.T("Нет устройств, которые сообщают заряд.");
-            Remeasure();
-        }
-    }
-
-    private void MicMute_Click(object sender, RoutedEventArgs e)
-    {
-        _audio.MicMuted = !(_audio.MicMuted ?? false);
-        ShowToastIfCompact(_audio.MicMuted == true ? "" : "", _audio.MicMuted == true ? L.T("Микрофон выключен") : L.T("Микрофон включён"));
-        _ = RefreshSystemAsync(false);
-    }
-
-    private void DiscordMute_Click(object sender, RoutedEventArgs e)
-    {
-        _audio.ToggleAppMute("discord");
-        _ = RefreshSystemAsync(false);
-    }
-
-    private void Focus_Click(object sender, RoutedEventArgs e)
-    {
-        int minutes = int.Parse((string)((FrameworkElement)sender).Tag);
-        if (minutes == 0) FocusMode.End();
-        else FocusMode.Start(TimeSpan.FromMinutes(minutes));
-        _focusByPomodoro = false;
-        _ = RefreshSystemAsync(false);
+        _ = RefreshPeripheralBatteryAsync();
+        return Task.CompletedTask;
     }
 
     private void ShowToastIfCompact(string glyph, string title)

@@ -1,4 +1,8 @@
-﻿using DynamicIsland.Services;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using DynamicIsland.Services;
 using Xunit;
 
 namespace DynamicIsland.Tests;
@@ -35,6 +39,115 @@ public class UpdaterTests
         Assert.Equal(update, Updater.Parse(Release(tag), Version.Parse(current)) != null);
 
     [Fact]
+    public async Task GitHubLatestReportsNoPublishedReleaseInsteadOfAnError()
+    {
+        using var client=new HttpClient(new GitHubFixture(request =>
+        {
+            Assert.Equal("https://api.github.com/repos/uvi0n/One/releases/latest",request.RequestUri!.AbsoluteUri);
+            return new(HttpStatusCode.NotFound);
+        }));
+        var result=await Updater.CheckReleaseAsync(client,new Version(2,0,0),false,CancellationToken.None);
+        Assert.True(result.NoRelease);
+        Assert.Null(result.Update);
+    }
+
+    [Fact]
+    public async Task StableGitHubFixtureOffersVerifiedOnlyAfterCheckingWithoutDownloadingAnything()
+    {
+        int calls=0;
+        using var client=new HttpClient(new GitHubFixture(_ =>
+        {
+            calls++;
+            return new(HttpStatusCode.OK) { Content=new StringContent(Release("v2.0.1")
+                .Replace("https://github.com/uvi0n/One/releases/tag/v2.0.1","https://fake.example/untrusted")) };
+        }));
+        var result=await Updater.CheckReleaseAsync(client,new Version(2,0,0),false,CancellationToken.None);
+        Assert.False(result.NoRelease);
+        Assert.True(result.Update!.HasVerifiedInstaller);
+        Assert.Equal("https://github.com/uvi0n/One/releases/tag/v2.0.1",result.Update.PageUrl);
+        Assert.Equal(1,calls);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConfirmedDownloadUsesGitHubCdnAndStagesOnlyAnExactMatch(bool correctDigest)
+    {
+        byte[] raw=[1,4,0,6,9,10];
+        string sha=correctDigest?Convert.ToHexString(SHA256.HashData(raw)):Sha;
+        string folder=Directory.CreateTempSubdirectory("OneUpdaterTest-").FullName;
+        int calls=0;
+        try
+        {
+            using var client=new HttpClient(new GitHubFixture(request=>
+            {
+                if(++calls==1)
+                {
+                    Assert.Equal("github.com",request.RequestUri!.Host);
+                    var redirect=new HttpResponseMessage(HttpStatusCode.Found);
+                    redirect.Headers.Location=new Uri("https://release-assets.githubusercontent.com/payload?id=signed-fixture");
+                    return redirect;
+                }
+                Assert.Equal("release-assets.githubusercontent.com",request.RequestUri!.Host);
+                return new(HttpStatusCode.OK){Content=new ByteArrayContent(raw)};
+            }));
+            var info=Updater.Parse(Release("v2.0.1",digest:"sha256:"+sha),new Version(2,0,0))!
+                with {SetupSize=raw.Length};
+            if(correctDigest)
+            {
+                string downloaded=await Updater.DownloadAsync(client,info,null,folder,CancellationToken.None);
+                Assert.Equal(raw,await File.ReadAllBytesAsync(downloaded));
+                File.Delete(downloaded);
+            }
+            else await Assert.ThrowsAsync<InvalidOperationException>(()=>Updater.DownloadAsync(client,info,null,folder,CancellationToken.None));
+            Assert.Equal(2,calls);
+            Assert.Empty(Directory.GetFiles(folder));
+        }
+        finally { Directory.Delete(folder); }
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(2, true)]
+    [InlineData(5, true)]
+    [InlineData(7, false)]
+    [InlineData(99, false)]
+    public void InnoSetupIdentifiesCancellationWithoutTreatingOtherFailuresAsCancellation(int code, bool cancelled) =>
+        Assert.Equal(cancelled, Updater.WasInstallCancelled(code));
+
+
+    [Fact]
+    public async Task ForeignRedirectIsNotRequested()
+    {
+        int calls=0;
+        using var client=new HttpClient(new GitHubFixture(_ =>
+        {
+            calls++;
+            var redirect=new HttpResponseMessage(HttpStatusCode.Found);
+            redirect.Headers.Location=new Uri("https://foreign.example/setup.exe");
+            return redirect;
+        }));
+        var info=Updater.Parse(Release("v2.0.1"),new Version(2,0,0))!;
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>Updater.DownloadAsync(client,info,null,Path.GetTempPath(),CancellationToken.None));
+        Assert.Equal(1,calls);
+    }
+
+    [Theory]
+    [InlineData("draft")]
+    [InlineData("prerelease")]
+    public void MarkedDraftOrPrereleaseIsNotOfferedEvenWithNumericTag(string flag)
+    {
+        string json=Release("v2.0.1").Insert(1,$"\"{flag}\": true,");
+        Assert.Null(Updater.Parse(json,new Version(2,0,0)));
+    }
+
+    private sealed class GitHubFixture(Func<HttpRequestMessage,HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token) =>
+            Task.FromResult(respond(request));
+    }
+
+    [Fact]
     public void TheInstallerAndItsDigestAreFound()
     {
         var u = Updater.Parse(Release("v2.0.1"), new Version(2, 0, 0))!;
@@ -42,6 +155,8 @@ public class UpdaterTests
         Assert.EndsWith("-setup.exe", u.SetupUrl);
         Assert.Equal(Sha, u.Sha256);
         Assert.Equal(4200000, u.SetupSize);
+        Assert.True(Updater.TryOfficialInstallerUri(u.SetupUrl, u.Tag, out var uri));
+        Assert.Equal("github.com", uri!.Host);
     }
 
     [Fact]
@@ -57,6 +172,11 @@ public class UpdaterTests
 
     [Theory]
     [InlineData("https://example.com/One-2.0.1-setup.exe")]
+    [InlineData("https://github.com/other/One/releases/download/v2.0.1/One-2.0.1-setup.exe")]
+    [InlineData("https://github.com/uvi0n/One/releases/download/v2.0.2/One-2.0.1-setup.exe")]
+    [InlineData("https://github.com/uvi0n/One/releases/download/v2.0.1/One-2.0.2-setup.exe")]
+    [InlineData("https://github.com/uvi0n/One/releases/download/v2.0.1%2FOne-2.0.1-setup.exe")]
+    [InlineData("https://github.com/uvi0n/One/releases/download/v2.0.1/One-2.0.1-setup.exe?test=1")]
     [InlineData("https://github.com.evil.example/One-2.0.1-setup.exe")]
     [InlineData("http://github.com/uvi0n/One/releases/download/v2.0.1/One-2.0.1-setup.exe")]
     [InlineData("file:///C:/Windows/Temp/One-2.0.1-setup.exe")]

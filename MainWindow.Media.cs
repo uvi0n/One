@@ -1,4 +1,5 @@
-﻿using System.Windows;
+using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -26,14 +27,20 @@ public partial class MainWindow
     {
         _media.Changed += () => Dispatcher.BeginInvoke(UpdateMediaUi);
         ArtRecord.Toggled += () => _ = _media.TogglePlayPause();
+        TrackSource.Cursor = Cursors.Hand;
+        TrackSource.ToolTip = L.T("Выбрать плеер");
+        TrackSource.MouseLeftButtonUp += (_, e) =>
+        {
+            if (_demoMedia != null || Settings.ReadOnly) return;
+            e.Handled = true;
+            OpenMusicSessionMenu();
+        };
         SeekSlider.Format = v => _lastMedia is { } sm && sm.Duration > TimeSpan.Zero ? FormatTime(TimeSpan.FromSeconds(v * sm.Duration.TotalSeconds)) : "0:00";
         SeekSlider.Released += v =>
         {
             if (_lastMedia is not { } sm || sm.Duration <= TimeSpan.Zero) return;
             var to = TimeSpan.FromSeconds(sm.Duration.TotalSeconds * v);
-            // pictures and tests: the demo song moves, the user's real player is left alone
-            if (_demoMedia != null) { _demoMedia = _demoMedia with { Position = to, PositionUpdatedAt = DateTimeOffset.Now }; UpdateMediaUi(); return; }
-            _ = _media.Seek(to);
+            SeekMusicAndLyrics(to);
         };
         // while the thumb is held, the time on the left is where the song will jump to
         SeekSlider.ValueChanged += (_, e) =>
@@ -46,6 +53,36 @@ public partial class MainWindow
         Safely("music player", InitMusicPlayer);
         try { await _media.InitAsync(); } catch { /* media API unavailable */ }
         UpdateMediaUi();
+    }
+
+    private void OpenMusicSessionMenu()
+    {
+        var sessions = _media.Sessions();
+        if (sessions.Count == 0) return;
+        var chosen = _media.ChosenAppId;
+        var menu = new ContextMenu { PlacementTarget = TrackSource };
+        void Add(string id, string label)
+        {
+            var item = new MenuItem
+            {
+                Header = label,
+                IsCheckable = true,
+                IsChecked = string.Equals(id, chosen, StringComparison.OrdinalIgnoreCase)
+            };
+            item.Click += (_, _) => _media.Choose(id);
+            menu.Items.Add(item);
+        }
+
+        Add("", L.T("Автоматически"));
+        menu.Items.Add(new Separator());
+        foreach (var group in sessions.Where(s => s.AppId.Length > 0)
+                     .GroupBy(s => s.AppId, StringComparer.OrdinalIgnoreCase))
+        {
+            var session = group.First();
+            Add(session.AppId, group.Any(s => s.Playing) ? "▶ " + session.Name : session.Name);
+        }
+        TrackSource.ContextMenu = menu;
+        menu.IsOpen = true;
     }
 
     private System.Windows.Media.Imaging.BitmapImage? _lastArt;
@@ -120,7 +157,7 @@ public partial class MainWindow
             if (_mode == Mode.Compact) MorphTo(TargetSize(Mode.Compact));
         }
 
-        var key = hasTrack ? $"{m!.Artist}\n{m.Title}" : "";
+        var key = hasTrack ? $"{m!.AppId}\n{m.Artist}\n{m.Title}" : "";
         if (key != _lyricsKey)
         {
             if (_lyricsKey.Length > 0 && key.Length > 0)
@@ -243,12 +280,36 @@ public partial class MainWindow
 
     private string? _musicVolumeSource;
     private long _musicVolumeWriteAt;
+    private bool _musicVolumeReading;
+    private int _musicVolumeWriteGeneration;
 
     private void RefreshVolume()
     {
         if (VolumeSlider.IsDragging) return;
         var app = _lastMedia?.AppId ?? "";
-        var level = _demoMedia != null ? (int?)Math.Round(VolumeSlider.Value * 100) : _audio.MusicVolume(app);
+        if (_demoMedia != null) { ApplyMusicVolumeReading(app, (int)Math.Round(VolumeSlider.Value * 100)); return; }
+        if (_musicVolumeSource != app) ApplyMusicVolumeReading(app, null);
+        if (app.Length == 0 || _musicVolumeReading) return;
+        _ = RefreshMusicVolumeAsync(app);
+    }
+
+    private async Task RefreshMusicVolumeAsync(string app)
+    {
+        _musicVolumeReading = true;
+        int writeGeneration = _musicVolumeWriteGeneration;
+        try
+        {
+            int? level = await Task.Run(() => AudioService.ReadMusicVolume(app));
+            if (!_shutDown && !VolumeSlider.IsDragging && _demoMedia == null &&
+                writeGeneration == _musicVolumeWriteGeneration && app == _lastMedia?.AppId)
+                ApplyMusicVolumeReading(app, level);
+        }
+        catch (Exception ex) { Log.Error("music volume read", ex); }
+        finally { _musicVolumeReading = false; }
+    }
+
+    private void ApplyMusicVolumeReading(string app, int? level)
+    {
         _musicVolumeSource = level.HasValue ? app : null;
         _volumeUpdating = true;
         try
@@ -274,6 +335,7 @@ public partial class MainWindow
         VolumeLabel.Text = $"{_lastMedia?.SourceApp} · {level}%";
         if (!final && Environment.TickCount64 < _musicVolumeWriteAt) return;
         _musicVolumeWriteAt = Environment.TickCount64 + 80;
+        _musicVolumeWriteGeneration++;
         var applied = _audio.MusicVolume(_musicVolumeSource, level);
         if (final && applied != level) RefreshVolume();
     }
@@ -385,9 +447,21 @@ public partial class MainWindow
     {
         var to = lineTime - TimeSpan.FromMilliseconds(LyricsShiftMs);
         if (to < TimeSpan.Zero) to = TimeSpan.Zero;
-        if (Settings.ReadOnly || _demoMedia != null) { if (_lastMedia != null) _lastMedia = _lastMedia with { Position = to, PositionUpdatedAt = DateTimeOffset.Now }; }
-        else _ = _media.Seek(to);
+        SeekMusicAndLyrics(to);
+    }
+
+    private void SeekMusicAndLyrics(TimeSpan to)
+    {
+        if (_lastMedia is not { } current) return;
+        if (current.Duration > TimeSpan.Zero && to > current.Duration) to = current.Duration;
         _lyricsClock.Seeked(to, System.Diagnostics.Stopwatch.GetTimestamp());
+        if (Settings.ReadOnly || _demoMedia != null)
+        {
+            _lastMedia = current with { Position = to, PositionUpdatedAt = DateTimeOffset.Now };
+            if (_demoMedia != null) _demoMedia = _lastMedia;
+            UpdateProgress();
+        }
+        else _ = _media.Seek(to);
         UpdateLyricLine(animate: false);
         TickMusicLyrics();
     }

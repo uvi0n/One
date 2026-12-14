@@ -18,16 +18,17 @@ public static class HeadsetBattery
     public static bool HasDevice(ushort pid) =>
         HidPaths(LogitechVid).Any(p => p.Contains($"pid_{pid:x4}", StringComparison.OrdinalIgnoreCase));
 
-    public static Reading? Read(string deviceName = "Logitech")
+    public static Reading? Read(string deviceName = "Logitech", ushort? productId = null)
     {
         foreach (var path in HidPaths(LogitechVid))
         {
             try
             {
+                if (productId is ushort pid && !path.Contains($"pid_{pid:x4}", StringComparison.OrdinalIgnoreCase)) continue;
                 using var h = Open(path, out var caps);
                 if (h == null || caps.OutputReportByteLength != 20) continue; // need HID++ long reports
                 using var fs = new FileStream(h, FileAccess.ReadWrite, 20, isAsync: true);
-                foreach (byte dev in new byte[] { 0xFF, 0x01, 0x02 })
+                foreach (byte dev in productId == 0x0ABA ? new byte[] { 0xFF } : new byte[] { 0xFF, 0x01, 0x02 })
                 {
                     var r = Probe(fs, dev);
                     if (r != null) return r with { Device = deviceName };
@@ -96,11 +97,11 @@ public static class HeadsetBattery
     private static Reading? Probe(FileStream fs, byte dev)
     {
         // unified battery (newer devices)
-        if (Feature(fs, dev, 0x1004) is byte ub and > 0 && Call(fs, dev, ub, 1) is byte[] s && s[4] is > 0 and <= 100)
+        if (Feature(fs, dev, 0x1004) is byte ub and > 0 && Call(fs, dev, ub, 1) is byte[] s && s[4] <= 100)
             return new Reading("", s[4], s[6] is 1 or 2 or 3, "HID++ 0x1004");
 
         // battery level status
-        if (Feature(fs, dev, 0x1000) is byte bl and > 0 && Call(fs, dev, bl, 0) is byte[] b && b[4] is > 0 and <= 100)
+        if (Feature(fs, dev, 0x1000) is byte bl and > 0 && Call(fs, dev, bl, 0) is byte[] b && b[4] <= 100)
             return new Reading("", b[4], b[6] is >= 1 and <= 4, "HID++ 0x1000");
 
         // battery voltage / ADC measurement (most Logitech headsets)
@@ -109,12 +110,24 @@ public static class HeadsetBattery
             if (Feature(fs, dev, f) is byte idx and > 0 && Call(fs, dev, idx, 0) is byte[] v)
             {
                 int mv = (v[4] << 8) | v[5];
-                if (mv is > 3000 and < 4500)
-                    return new Reading("", VoltageToPercent(mv), (v[6] & 0x03) != 0 && f == 0x1F20 || (v[6] & 0x80) != 0, $"HID++ 0x{f:X4} {mv} mV");
+                if (mv is <= 3000 or >= 4500) continue;
+                if (f == 0x1F20)
+                {
+                    if (ParseAdcCharging(v[6]) is bool charging)
+                        return new Reading("", v[6] == 0x07 ? 100 : VoltageToPercent(mv), charging, $"HID++ 0x{f:X4} {mv} mV");
+                    continue;
+                }
+                return new Reading("", VoltageToPercent(mv), (v[6] & 0x80) != 0, $"HID++ 0x{f:X4} {mv} mV");
             }
         }
         return null;
     }
+
+    // 0x01 means linked/running on battery, not charging; 0x07 means charging completed.
+    // Unknown or disconnected flags are not usable measurements.
+    // https://openlogi.org/hidpp/features/x1f20-adc-measurement
+    internal static bool? ParseAdcCharging(byte flags) =>
+        flags switch { 0x01 => false, 0x03 => true, 0x07 => false, _ => null };
 
     private static int VoltageToPercent(int mv)
     {
@@ -200,7 +213,7 @@ public static class HeadsetBattery
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr template);
 
-    private static IEnumerable<string> HidPaths(ushort vid)
+    internal static IEnumerable<string> HidPaths(ushort vid)
     {
         HidD_GetHidGuid(out var guid);
         var set = SetupDiGetClassDevs(ref guid, null, IntPtr.Zero, 0x10 | 0x02); // PRESENT | DEVICEINTERFACE
@@ -228,7 +241,7 @@ public static class HeadsetBattery
         return list;
     }
 
-    private static SafeFileHandle? Open(string path, out HIDP_CAPS caps)
+    internal static SafeFileHandle? Open(string path, out HIDP_CAPS caps)
     {
         caps = default;
         const uint GENERIC_RW = 0xC0000000, SHARE_RW = 0x3, OPEN_EXISTING = 3, OVERLAPPED = 0x40000000;

@@ -121,7 +121,7 @@ public partial class MainWindow
         if (accent is Color a) { _keyBadge!.Background = new SolidColorBrush(a); _keyBadge.Background.Freeze(); }
         else _keyBadge!.SetResourceReference(Border.BackgroundProperty, "ChipBg");
 
-        bool inside = UseInlineShortNotice(_settings.ShortNoticesOnIsland, _mode == Mode.Compact && !Vertical, kind, onClick != null);
+        bool inside = UseInlineShortNotice(_settings.ShortNoticesOnIsland, _mode == Mode.Compact && !Vertical && !IsOneWidgetStyle, kind, onClick != null);
         if (inside)
         {
             ShowInlineShortNotice(again);

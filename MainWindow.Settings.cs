@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -80,7 +80,9 @@ public partial class MainWindow
     {
         BuildLanguageList();
         BuildThemeGallery();
+        BuildOneWidgetSettings();
         BuildLyricsMotionSetting();
+        BuildIslandMotionSetting();
         BuildShortNoticePlacementSetting();
         foreach (var hex in Theme.Palette)
         {
@@ -101,6 +103,26 @@ public partial class MainWindow
         InitSettingsSearch();
         BuildAuraChips();
         RefreshSettingsPage();
+    }
+
+    private int TransitionMs => IslandTransition.Duration(_settings.IslandTransitionMs, _settings.FastAnimations, Motion.Reduced);
+
+    private void BuildIslandMotionSetting()
+    {
+        if (BounceSwitch.Parent is not StackPanel parent) return;
+        bool en = L.Lang == "en";
+        var slider = new Views.Scrubber
+        {
+            Minimum = 0, Maximum = IslandTransition.MaxMs, Step = 20,
+            Label = en ? "Island and tab transitions" : "Плавность острова и вкладок",
+            Format = v => v == 0 ? (en ? "Off" : "Выкл.") : $"{(int)v} {(en ? "ms" : "мс")}",
+            ToolTip = en ? "Longer times make transitions softer. Zero disables them." : "Чем больше время, тем мягче переход. Ноль отключает анимацию.",
+            Value = Math.Clamp(_settings.IslandTransitionMs, 0, IslandTransition.MaxMs),
+            Margin = new Thickness(0, 4, 0, 8)
+        };
+        System.Windows.Automation.AutomationProperties.SetName(slider, slider.Label);
+        slider.ValueChanged += (_, e) => { _settings.IslandTransitionMs = (int)e.NewValue; _settings.SaveSoon(); };
+        parent.Children.Insert(parent.Children.IndexOf(BounceSwitch) + 2, slider);
     }
 
     private void BuildLyricsMotionSetting()
@@ -254,7 +276,9 @@ public partial class MainWindow
         HoverSwitch.IsChecked = _settings.ExpandOnHover;
         YieldSwitch.IsChecked = _settings.YieldToCursor;
         PlacePerAppSwitch.IsChecked = _settings.PlacePerApp;
-        FullscreenSwitch.IsChecked = _settings.HideInFullscreen;
+        FullscreenSwitch.IsChecked = !_settings.HideInFullscreen && !_settings.GameStats && !_settings.FullscreenTaskbar;
+        FullscreenTaskbarSwitch.IsChecked = _settings.FullscreenTaskbar;
+        EdgeStashSwitch.IsChecked = _settings.EdgeStashOnDrag;
         AutostartSwitch.IsChecked = Autostart.IsEnabled;
         if (AppPackage.IsPackaged) UninstallButton.Visibility = Visibility.Collapsed;   // Store apps are removed in Windows Settings
         CommandBox.Text = _settings.Command;
@@ -333,9 +357,25 @@ public partial class MainWindow
 
     private void Behavior_Click(object sender, RoutedEventArgs e)
     {
-        // "hide in fullscreen" and "FPS in games" exclude each other: turning one on turns the other off
-        if (sender == FullscreenSwitch && FullscreenSwitch.IsChecked == true) GameStatsSwitch.IsChecked = false;
-        if (sender == GameStatsSwitch && GameStatsSwitch.IsChecked == true) FullscreenSwitch.IsChecked = false;
+        // Only one fullscreen presentation can be active; with none picked, hide completely.
+        if (sender == FullscreenSwitch && FullscreenSwitch.IsChecked == true)
+        {
+            GameStatsSwitch.IsChecked = false;
+            FullscreenTaskbarSwitch.IsChecked = false;
+        }
+        if (sender == FullscreenTaskbarSwitch && FullscreenTaskbarSwitch.IsChecked == true)
+        {
+            FullscreenSwitch.IsChecked = false;
+            GameStatsSwitch.IsChecked = false;
+        }
+        if (sender == GameStatsSwitch && GameStatsSwitch.IsChecked == true)
+        {
+            FullscreenSwitch.IsChecked = false;
+            FullscreenTaskbarSwitch.IsChecked = false;
+        }
+        _settings.FullscreenTaskbar = FullscreenTaskbarSwitch.IsChecked == true;
+        _settings.EdgeStashOnDrag = EdgeStashSwitch.IsChecked == true;
+        if (!_settings.EdgeStashOnDrag && _hidden && _settings.EdgeStashSide.Length > 0) ShowIsland();
         _settings.ExpandOnHover = HoverSwitch.IsChecked == true;
         _settings.YieldToCursor = YieldSwitch.IsChecked == true;
         if (_settings.PlacePerApp != (PlacePerAppSwitch.IsChecked == true))
@@ -343,7 +383,7 @@ public partial class MainWindow
             _settings.PlacePerApp = PlacePerAppSwitch.IsChecked == true;
             if (!_settings.PlacePerApp && _placeOwner != null) { _placeOwner = null; FloatToPlace(); }   // off: back to the usual place
         }
-        _settings.HideInFullscreen = FullscreenSwitch.IsChecked == true;
+        _settings.HideInFullscreen = FullscreenSwitch.IsChecked != true && GameStatsSwitch.IsChecked != true;
         _settings.GameStats = GameStatsSwitch.IsChecked == true;
         _settings.GameStatsOnlyListed = GameOnlyListedSwitch.IsChecked == true;
         RefreshGameAppsBlock();

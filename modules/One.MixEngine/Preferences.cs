@@ -91,11 +91,16 @@ sealed class MixPreferences{
 }
 sealed partial class MixForm {
     MixPreferences userLevels=new MixPreferences();
-    readonly HashSet<string> restoreAttempted=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    readonly DynamicIsland.Services.OneMixStartupRoutes oneStartupRoutes = new DynamicIsland.Services.OneMixStartupRoutes();
+    bool oneHosted;
     bool profileDirty; Timer profileTimer;
     static readonly string LevelProfile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DynamicIsland","OneAudio","volumes.txt");
     static readonly string AppearanceProfile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DynamicIsland","OneAudio","appearance.txt");
-    bool WatchSaved { get {return false;} }
+    bool WatchSaved { get { return oneHosted && !userLevels.Paused && userLevels.Apps.Values.Any(x => x.Head >= 0); } }
+    internal void StartOneSavedRoutes(){
+        oneHosted=true;
+        if(WatchSaved){appTimer.Start();RefreshApps();}
+    }
     void InitSavedLevels(){
         userLevels=MixPreferences.Load(LevelProfile);
         userLevels.LoadAppearance(AppearanceProfile);ApplyDesignTheme();refExpanded=userLevels.Expanded;UpdateExpand();UpdateIdleButton();
@@ -116,20 +121,23 @@ sealed partial class MixForm {
         return value>=0?value:headphones?row.Volume:100;
     }
     void PauseProfiles(bool paused){
-        userLevels.Paused=paused;restoreAttempted.Clear();MarkProfiles();
+        userLevels.Paused=paused;oneStartupRoutes.Reset();MarkProfiles();
         if(!paused){appTimer.Start();RefreshApps();}
     }
+    bool OneAwaitingSavedRoute(AppSource row,int saved){
+        return WatchSaved&&route==null&&oneHasSpare&&Id(ears)!=""&&BranchCount()<8&&
+            DynamicIsland.Services.OneMixStartupRoutes.Eligible(saved,row.Active,row.CanAdjust,row.Pids.Length,row.OnBoostOutput)&&
+            oneStartupRoutes.IsDue(row.Key,row.Pids[0]);
+    }
     void RestoreActiveLevels(AppSource[] rows){
-        if(!WatchSaved||preview||route!=null)return;
-        var active=new HashSet<string>(rows.Where(x=>x.Active&&!x.SystemSounds).Select(x=>x.Key),StringComparer.OrdinalIgnoreCase);
-        restoreAttempted.IntersectWith(active);
+        if(!WatchSaved||preview||route!=null||!oneHasSpare||Id(ears)==""||pendingSplits.Count!=0||BranchCount()>=8)return;
         foreach(var row in rows){
-            if(!row.Active||row.SystemSounds||userLevels.For(row.Key)==null||pendingSplits.ContainsKey(row.Key)||restoreAttempted.Contains(row.Key))continue;
-            if(!mirrors.ContainsKey(row.Key)&&!winBoosts.ContainsKey(row.Key)&&BranchCount()>=8)continue;
-            restoreAttempted.Add(row.Key);
-            var levels=userLevels.For(row.Key);
-            if(levels.Head>=0&&!mirrors.ContainsKey(row.Key))SetBranch(row,levels.Head,true,false);
-            if(levels.Desk>=0&&AllowAppCopy(row,false)&&!winBoosts.ContainsKey(row.Key))SetBranch(row,levels.Desk,false,false);
+            int saved=userLevels.For(row.Key)?.Head??-1;
+            if(!DynamicIsland.Services.OneMixStartupRoutes.Eligible(saved,row.Active,row.CanAdjust,row.Pids.Length,row.OnBoostOutput)||
+                mirrors.ContainsKey(row.Key)||!oneStartupRoutes.Claim(row.Key,row.Pids[0]))continue;
+            // Prepare only explicitly saved headphone routes, one at a time. Never create a PC copy.
+            SetBranch(row,saved,true,false);
+            break;
         }
     }
 }

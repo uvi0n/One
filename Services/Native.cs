@@ -151,6 +151,18 @@ internal static class Native
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
 
+    // A standard maximized window covers the work area, not the physical
+    // monitor. Treat it as eligible only for the opt-in taskbar behavior.
+    internal static bool IsMaximizedOnSameMonitor(IntPtr candidate, IntPtr island)
+    {
+        if (candidate == IntPtr.Zero || island == IntPtr.Zero || candidate == island ||
+            !IsZoomed(candidate) || IsIconic(candidate) || !IsWindowVisible(candidate) ||
+            (GetWindowLong(candidate, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) return false;
+        const uint defaultToNearest = 2;
+        var monitor = MonitorFromWindow(candidate, defaultToNearest);
+        return monitor != IntPtr.Zero && monitor == MonitorFromWindow(island, defaultToNearest);
+    }
+
     /// <summary>Is h somewhere above "other" in the window order?</summary>
     public static bool IsAbove(IntPtr h, IntPtr other)
     {

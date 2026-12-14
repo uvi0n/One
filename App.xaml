@@ -890,7 +890,7 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ComboBoxItem">
-            <Grid Margin="4,1">
+            <Grid Margin="4,1" ClipToBounds="True">
               <Border x:Name="Bg" Background="Transparent" CornerRadius="9"/>
               <TextBlock x:Name="Tick" Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
                          Foreground="{DynamicResource AccentBlue}" VerticalAlignment="Center" Margin="10,0,0,0" Opacity="0"/>
@@ -912,6 +912,7 @@
     <!-- The list unfolds inside the island itself: a separate pop-up window would slip under the
          always-on-top island a moment after opening. -->
     <Style x:Key="SoftCombo" TargetType="ComboBox">
+      <Setter Property="MaxDropDownHeight" Value="330"/>
       <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="ItemContainerStyle" Value="{StaticResource SoftComboItem}"/>
@@ -925,13 +926,13 @@
               </Grid.RowDefinitions>
               <ToggleButton Style="{StaticResource SoftComboToggle}"
                             IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"/>
-              <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                IsHitTestVisible="False" VerticalAlignment="Center" Margin="14,0,34,0"/>
+              <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                IsHitTestVisible="False" ClipToBounds="True" VerticalAlignment="Center" Margin="14,0,34,0"/>
               <Border x:Name="Menu" Grid.Row="1" Visibility="Collapsed" Margin="0,6,0,0" Opacity="0"
                       Background="{DynamicResource IslandBg}" BorderBrush="{DynamicResource TileStroke}" BorderThickness="1"
-                      CornerRadius="14" Padding="0,5" RenderTransformOrigin="0.5,0">
+                      CornerRadius="14" Padding="0,5" ClipToBounds="True" RenderTransformOrigin="0.5,0">
                 <Border.RenderTransform><ScaleTransform x:Name="MenuScale" ScaleY="0.92"/></Border.RenderTransform>
-                <ScrollViewer MaxHeight="330" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
                   <ItemsPresenter/>
                 </ScrollViewer>
               </Border>
@@ -960,6 +961,79 @@
           </ControlTemplate>
         </Setter.Value>
       </Setter>
+    </Style>
+
+    <!-- Use the island picker by default, including controls created in code. -->
+    <Style TargetType="ComboBox" BasedOn="{StaticResource SoftCombo}"/>
+
+    <!-- Match One's controls even where a ScrollViewer uses its standard template. -->
+    <Style x:Key="SoftScrollPage" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton">
+            <Border Background="Transparent"/>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="SoftScrollThumb" TargetType="Thumb">
+      <Setter Property="MinWidth" Value="12"/>
+      <Setter Property="MinHeight" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Border x:Name="Handle" CornerRadius="3" Margin="2"
+                    Background="{DynamicResource Fg}" Opacity="0.35"/>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Handle" Property="Opacity" Value="0.6"/>
+              </Trigger>
+              <Trigger Property="IsDragging" Value="True">
+                <Setter TargetName="Handle" Property="Opacity" Value="0.8"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="8"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Border Background="{DynamicResource TrackBg}" Margin="3,0" CornerRadius="2" Opacity="0.35"/>
+              <Track x:Name="PART_Track" IsDirectionReversed="True"
+                     Orientation="{TemplateBinding Orientation}" Minimum="{TemplateBinding Minimum}"
+                     Maximum="{TemplateBinding Maximum}" ViewportSize="{TemplateBinding ViewportSize}"
+                     Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton x:Name="BackPage" Style="{StaticResource SoftScrollPage}" Command="{x:Static ScrollBar.PageUpCommand}"/>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource SoftScrollThumb}"/></Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                  <RepeatButton x:Name="NextPage" Style="{StaticResource SoftScrollPage}" Command="{x:Static ScrollBar.PageDownCommand}"/>
+                </Track.IncreaseRepeatButton>
+              </Track>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Orientation" Value="Horizontal">
+                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                <Setter TargetName="BackPage" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}"/>
+                <Setter TargetName="NextPage" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="Height" Value="8"/>
+        </Trigger>
+      </Style.Triggers>
     </Style>
 
     <!-- colour swatch -->
@@ -1006,6 +1080,31 @@
     <!-- ============ more button kinds: different jobs look different ============ -->
 
     <!-- secondary: text only, a quiet fill appears on hover -->
+    <Style x:Key="SpaceRow" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="8,2"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="RowBg" Background="{TemplateBinding Background}" CornerRadius="10">
+              <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Stretch"
+                                VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="RowBg" Property="Background" Value="{DynamicResource TileBgHover}"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="RowBg" Property="Background" Value="{DynamicResource TileBgHover}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <Style x:Key="GhostPill" TargetType="Button" BasedOn="{StaticResource Pill}">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderBrush" Value="Transparent"/>

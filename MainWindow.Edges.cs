@@ -39,7 +39,7 @@ public partial class MainWindow
     private const double SidePillWidth = 46;
 
     /// <summary>The folded pill's outline for this length: upright on a side.</summary>
-    private Size PillSize(double length) => Vertical ? new Size(SidePillWidth, Math.Min(length, 360)) : new Size(_inBar ? Math.Min(length, 440) : length, CompactHeight);
+    private Size PillSize(double length) => IsOneWidgetStyle ? OneWidgetSize() : Vertical ? new Size(SidePillWidth, Math.Min(length, 360)) : new Size(_inBar ? Math.Min(length, 440) : length, CompactHeight);
 
     /// <summary>No room for a sung line: upright on a side, or in the taskbar beside its buttons.</summary>
     private bool NoKaraokeHere => Vertical || _inBar;
@@ -234,7 +234,7 @@ public partial class MainWindow
             Edge.Bottom => (0.0, -o),
             _ => (0.0, o),
         };
-        IslandShift.X = _bodyX.Value + x;
+        IslandShift.X = _bodyX.Value + x + _edgeSlideX.Value;
         IslandShift.Y = _bodyY.Value + y;
     }
 
@@ -333,6 +333,8 @@ public partial class MainWindow
     private void SetPlacement(string tag)
     {
         var c = IslandCenter();
+        bool styleChanged = IsOneWidgetStyle != (tag == "onewidget");
+        _settings.OneWidgetStyle = tag == "onewidget";
         switch (tag)
         {
             case "side":
@@ -356,6 +358,7 @@ public partial class MainWindow
         if (_settings.Attach != "") _settings.Docked = false;
         _settings.Save();
         ApplyDock(animate: true);
+        if (styleChanged) ApplyOneWidgetStyle();
         FollowEdge(animate: true);
     }
 
@@ -378,7 +381,7 @@ public partial class MainWindow
         return left + width * (centred ? 0.17 : 0.62);
     }
 
-    private string PlacementTag => _settings.Attach switch
+    private string PlacementTag => IsOneWidgetStyle ? "onewidget" : _settings.Attach switch
     {
         "left" or "right" => "side",
         "taskbar" => "taskbar",
@@ -469,7 +472,7 @@ public partial class MainWindow
         if (_edge is not (Edge.Bottom or Edge.Left or Edge.Right) && !_inBar) { if (_flyoutUp) SetFlyoutUp(false); return; }
         WatchFlyouts();
         // a click on the taskbar brings it to the front, over the pill in it: back on top at once
-        if (_inBar && _edgeTaskbar != IntPtr.Zero && _edgeTick % 3 == 0 && _menusOpen == 0 && !_dragging && !_hidden && !Native.IsAbove(_hwnd, _edgeTaskbar))
+        if (_inBar && _edgeTaskbar != IntPtr.Zero && _edgeTick % 3 == 0 && _menusOpen == 0 && !_dragging && !_hidden && !_fullscreenHidden && !Native.IsAbove(_hwnd, _edgeTaskbar))
             Native.KeepTopmost(_hwnd);
         if (_edgeTaskbar == IntPtr.Zero || _dragging || _hidden || ++_edgeTick % 2 != 0) return;
         double line = _edgeLine;

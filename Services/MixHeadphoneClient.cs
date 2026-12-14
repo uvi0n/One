@@ -84,6 +84,20 @@ internal sealed class MixHeadphoneClient
         return reply == null ? null : ParseSnapshot(reply);
     }
 
+    // Startup only reads the audio catalog. It never writes a level, creates a split, or changes the default output.
+    internal async Task<IReadOnlyDictionary<string, App>?> WarmAsync(bool meter)
+    {
+        IReadOnlyDictionary<string, App>? last = null;
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            var snapshot = await ListAsync(meter).ConfigureAwait(false);
+            if (snapshot != null) last = snapshot;
+            if (last is { Count: > 0 } || UnavailableReason != null) break;
+            if (attempt < 3) await Task.Delay(350).ConfigureAwait(false);
+        }
+        return last;
+    }
+
     internal async Task<bool> SetAsync(string name, bool headphones, int percent)
     {
         if (!IsAppName(name) || percent < 0 || percent > (headphones ? MixerFaderCurve.MaxPercent : 100)) return false;

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
@@ -363,6 +363,8 @@ public partial class MainWindow
         return g;
     }
 
+    private (double Width, double Height, double Radius, Edge Edge, bool Attached)? _stillShape;
+
     private void UpdateShape(bool liquid)
     {
         double w = Island.Width, h = Island.Height;
@@ -378,6 +380,14 @@ public partial class MainWindow
             if (PullVisible && (_edge is Edge.Free or Edge.Top)) bump = -1; // handled by FlowGeometry below
             else if (_audioLevel > 0.02) { bump = _audioLevel * 5.5; bumpX = fw / 2 + Math.Sin(_dripPhase * 0.6) * fw * 0.22; }
         }
+
+        // A static outline and its frost/shadow clips don't need to be rebuilt on an unrelated frame.
+        bool reusable = !liquid && bump == 0 && !_posActive && !_dragging &&
+                        _y.IsSettled && _edgeSlideX.IsSettled && !PullMoving &&
+                        _sx.IsSettled && _sy.IsSettled && _skew.IsSettled && _press.IsSettled;
+        var shapeKey = (w, h, r, _edge, Attached);
+        if (reusable && _stillShape == shapeKey) return;
+        _stillShape = reusable ? shapeKey : null;
 
         // the lead point's own movement, on top of what the whole island already moved by
         Geometry g = bump < 0 ? FlowGeometry(w, h, r, TopNotch, _pullPoint, new Vector(_leadX.Value - _bodyX.Value, _leadY.Value - _bodyY.Value))
@@ -591,6 +601,22 @@ public partial class MainWindow
         blur.BeginAnimation(BlurEffect.RadiusProperty, unblur);
     }
 
+    private void RevealSelectedPage(FrameworkElement el, double slide)
+    {
+        bool reversing = el.Visibility == Visibility.Visible && el.HasAnimatedProperties;
+        double alpha = reversing ? el.Opacity : 0;
+        double offset = reversing && el.RenderTransform is TransformGroup { Children: [ScaleTransform, TranslateTransform t] } ? t.X : slide * .30;
+        el.Visibility = Visibility.Visible;
+        ResetPage(el);
+        int ms = TransitionMs;
+        if (ms == 0) return;
+        var dur = TimeSpan.FromMilliseconds(ms);
+        var tt = new TranslateTransform();
+        el.RenderTransform = new TransformGroup { Children = { new ScaleTransform(), tt } };
+        tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offset, 0, dur) { EasingFunction = ContentEase, FillBehavior = FillBehavior.Stop });
+        el.BeginAnimation(OpacityProperty, new DoubleAnimation(alpha, 1, dur) { EasingFunction = ContentEase, FillBehavior = FillBehavior.Stop });
+    }
+
     /// <summary>The press lets go: the island springs back to full size.</summary>
     private void Release()
     {
@@ -608,41 +634,26 @@ public partial class MainWindow
     /// </summary>
     private void MorphOut(FrameworkElement el, Action done)
     {
-        if (Services.Motion.Reduced) { el.BeginAnimation(OpacityProperty, null); el.Opacity = 0; done(); return; }
-        var st = MorphScale(el);
-        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(140)) { EasingFunction = CssEase };
+        int ms = TransitionMs;
+        double alpha = el.Opacity;
+        el.IsHitTestVisible = false;
+        el.Effect = null;
+        el.BeginAnimation(OpacityProperty, null);
+        el.Opacity = 0;
+        if (ms == 0) { done(); return; }
+        var fade = new DoubleAnimation(alpha, 0, TimeSpan.FromMilliseconds(ms * .42)) { EasingFunction = CssEase, FillBehavior = FillBehavior.Stop };
         fade.Completed += (_, _) => done();
         el.BeginAnimation(OpacityProperty, fade);
-        var shrink = new DoubleAnimation(0.9, TimeSpan.FromMilliseconds(200)) { EasingFunction = CssEase };
-        st.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
-        st.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
-        if (Lite) { el.Effect = null; return; }
-        var blur = new BlurEffect { Radius = 0, RenderingBias = RenderingBias.Performance };
-        el.Effect = blur;
-        blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(0, 6, TimeSpan.FromMilliseconds(140)) { EasingFunction = CssEase });
     }
 
-    /// <summary>
-    /// Morph island's content swap, arriving 0.09 s later: 0.35 s from transparent and 6 px of blur, and from
-    /// 0.9 to full size over 0.6 s on cubic-bezier(.16, 1, .3, 1) — it glides in while the shape morphs.
-    /// </summary>
     private void MorphIn(FrameworkElement el)
     {
+        double alpha = el.Visibility == Visibility.Visible ? el.Opacity : 0;
         el.Visibility = Visibility.Visible;
-        if (Services.Motion.Reduced) { el.BeginAnimation(OpacityProperty, null); el.Opacity = 1; el.Effect = null; return; }
-        var st = MorphScale(el);
-        var begin = TimeSpan.FromMilliseconds(90);
-        el.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(350)) { BeginTime = begin, EasingFunction = CssEase });
-        var spring = IslandEase();   // on the island's own spring: it grows in with the outline
-        var grow = new DoubleAnimation(0.9, 1, spring.Duration) { BeginTime = begin, EasingFunction = spring };
-        st.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
-        st.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
-        if (Lite) { el.Effect = null; return; }
-        var blur = new BlurEffect { Radius = 6, RenderingBias = RenderingBias.Performance };
-        el.Effect = blur;
-        var unblur = new DoubleAnimation(6, 0, TimeSpan.FromMilliseconds(350)) { BeginTime = begin, EasingFunction = CssEase };
-        unblur.Completed += (_, _) => { if (el.Effect == blur) el.Effect = null; };
-        blur.BeginAnimation(BlurEffect.RadiusProperty, unblur);
+        ResetPage(el);
+        int ms = TransitionMs;
+        if (ms > 0)
+            el.BeginAnimation(OpacityProperty, new DoubleAnimation(alpha, 1, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ContentEase, FillBehavior = FillBehavior.Stop });
     }
 
     /// <summary>The view's scale, about its middle (Reveal's slide is kept in the same group for the tabs).</summary>

@@ -74,6 +74,7 @@ public class WelcomeThemeTests
             var dir = Path.Combine(Path.GetTempPath(), "one-theme-click-" + Guid.NewGuid().ToString("N"));
             var oldPath = Settings.FilePath;
             var oldLog = Log.FilePath;
+            var oldReadOnly = Settings.ReadOnly;
             Settings.FilePath = Path.Combine(dir, "settings.json");
             Log.FilePath = Path.Combine(dir, "log.txt");
             try
@@ -115,12 +116,47 @@ public class WelcomeThemeTests
                 graphics.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 Assert.False(Settings.Load().LiteGraphics);
                 Assert.False(((CheckBox)window.FindName("LiteSwitch")).IsChecked);
+
+                // Exercise the real themed trees with test settings and a monitor-sized viewport;
+                // do not show a window, raise Loaded, launch an engine or change the real desktop.
+                Settings.ReadOnly = true;
+                static IEnumerable<DependencyObject> Descendants(DependencyObject node)
+                {
+                    yield return node;
+                    for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(node); i++)
+                        foreach (var child in Descendants(System.Windows.Media.VisualTreeHelper.GetChild(node,i)))
+                            yield return child;
+                }
+                Assert.Null(window.FindName("SuiteModuleTiles"));
+                Assert.Null(window.FindName("SuiteModuleHost"));
+                Assert.Null(windows.GetMethod("InitSuiteModules", Hidden));
+                var barHost = new ScrollViewer
+                {
+                    Width=160,Height=100,VerticalScrollBarVisibility=ScrollBarVisibility.Visible,
+                    Content=new Border { Height=500 }
+                };
+                barHost.Measure(new Size(160,100)); barHost.Arrange(new Rect(0,0,160,100)); barHost.UpdateLayout();
+                var bar=Descendants(barHost).OfType<System.Windows.Controls.Primitives.ScrollBar>()
+                    .Single(x=>x.Orientation==Orientation.Vertical);
+                Assert.Equal(8d,bar.Width);
+                Assert.IsType<System.Windows.Controls.Primitives.Track>(bar.Template.FindName("PART_Track",bar));
+                barHost.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice,0,-120) { RoutedEvent=Mouse.MouseWheelEvent });
+                barHost.UpdateLayout();
+                Assert.True(barHost.VerticalOffset>0);
+                double firstWheel = barHost.VerticalOffset;
+                barHost.VerticalScrollBarVisibility=ScrollBarVisibility.Hidden;
+                barHost.UpdateLayout();
+                barHost.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice,0,-120) { RoutedEvent=Mouse.MouseWheelEvent });
+                barHost.UpdateLayout();
+                Assert.True(barHost.VerticalOffset>firstWheel, "Wheel still scrolls when the bar is hidden");
+
             }
             catch (Exception ex) { error = ExceptionDispatchInfo.Capture(ex); }
             finally
             {
                 Settings.FilePath = oldPath;
                 Log.FilePath = oldLog;
+                Settings.ReadOnly = oldReadOnly;
                 foreach (var file in new[] { "settings.json", "log.txt" })
                     if (File.Exists(Path.Combine(dir, file))) File.Delete(Path.Combine(dir, file));
                 if (Directory.Exists(dir)) Directory.Delete(dir);

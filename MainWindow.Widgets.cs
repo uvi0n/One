@@ -47,6 +47,28 @@ public partial class MainWindow
 
     private static readonly WidgetKind[] WidgetKinds =
     [
+        new("s12-desktop-text", L.T("Текст"), L.T("Подпись на рабочем столе"), WidgetSize.Medium, GDo, "Aa", Expands: false),
+        new("s12-desktop-panel", L.T("Панель рабочего стола"), L.T("Панель с заголовком и подписью"), WidgetSize.Large, GMain, "▱", Expands: false),
+        new("sketchnote", L.T("Заметка с рисунком"), L.T("Текст и рисунок поверх заметки"), WidgetSize.Wide, GDo, "✎", Expands: false),
+        new("s12-drawing", L.T("Доска для рисования"), L.T("Рисование и заметки от руки"), WidgetSize.Wide, GDo, "✎", Expands: false),
+        new("s12-album-day", L.T("Обложка дня"), L.T("Обложка текущего трека"), WidgetSize.Large, GMain, "◎", Expands: false),
+        new("s12-karaoke", L.T("Караоке"), L.T("Строка текущего трека"), WidgetSize.Medium, GMain, "♪", Expands: false),
+        new("s12-hourly", L.T("Погода по часам"), L.T("Температура и осадки на ближайшие часы"), WidgetSize.Large, GMain, "☂", Expands: false),
+        new("s12-mixer", L.T("Микшер · просмотр"), L.T("Громкость приложений Windows без изменения звука"), WidgetSize.Medium, GMain, "♫", Expands: false),
+        new("s12-mic", L.T("Микрофон"), L.T("Состояние и уровень микрофона для звонков"), WidgetSize.Medium, GMain, "◉", Expands: false),
+        new("s12-profiles", L.T("Профили рабочего стола"), L.T("Сохраните раскладки для игры, работы и музыки"), WidgetSize.Wide, GDo, "▦", Expands: false),
+        new("markets", L.T("Курсы валют и криптовалют"), L.T("Публичные котировки Банка России и Kraken"), WidgetSize.Large, GMain, "₽", Expands: false),
+        new("custom", L.T("Своя карточка"), L.T("Соберите карточку из слоёв"), WidgetSize.Wide, GDo, "◇", Expands: false),
+        new("media", L.T("Медиа"), L.T("Локальные фото, GIF и видео"), WidgetSize.Large, GMain, "▧", Expands: false),
+        new("s12-ambient", L.T("Живая мини-сцена"), L.T("Дождь, звёзды и аквариум"), WidgetSize.Wide, GMain, "✦", Expands: false),
+        new("s12-photo-day", L.T("Фото дня"), L.T("Одно фото в день из папки"), WidgetSize.Large, GMain, "▧", Expands: false),
+        new("s12-quickactions", L.T("Быстрые действия"), L.T("Открыть файл, папку или ссылку"), WidgetSize.Large, GDo, "↗", Expands: false),
+        new("s12-countdown", L.T("До даты"), L.T("Виджет Slot"), WidgetSize.Medium, GDo, "◷", Expands: false),
+        new("s12-worldclock", L.T("Мировые часы"), L.T("Виджет Slot"), WidgetSize.Large, GMain, "◎", Expands: false),
+        new("s12-habits", L.T("Привычки"), L.T("Виджет Slot"), WidgetSize.Large, GDo, "✓", Expands: false),
+        new("s12-snippets", L.T("Закреплённые заметки"), L.T("Виджет Slot"), WidgetSize.Large, GDo, "▤", Expands: false),
+        new("s12-sunmoon", L.T("Солнце и Луна"), L.T("Виджет Slot"), WidgetSize.Large, GMain, "☼", Expands: false),
+
         new("music", L.T("Музыка"), L.T("Что играет, обложка и кнопки"), WidgetSize.Medium, GMain, ""),
         new("weather", L.T("Погода"), L.T("Сейчас и на ближайшие часы"), WidgetSize.Medium, GMain, ""),
         new("clock", L.T("Часы"), L.T("Циферблат со стрелками"), WidgetSize.Small, GMain, ""),
@@ -254,6 +276,10 @@ public partial class MainWindow
 
     private WidgetTheme WidgetThemeOf(string id) =>
         WidgetThemes.Get(_settings.WidgetThemeOf.TryGetValue(id, out var t) ? t : _settings.WidgetTheme);
+
+    private static string ResolveDesktopWidgetKind(string id) => id;
+
+    private static WidgetKind? ResolveDesktopWidget(string id) => WidgetKinds.FirstOrDefault(k => k.Id == id);
 
     private void InitWidgets()
     {
@@ -624,7 +650,7 @@ public partial class MainWindow
 
     private void AddWidget(string id, bool pop = true)
     {
-        if (_widgets.ContainsKey(id) || WidgetKinds.All(k => k.Id != id)) return;
+        if (_widgets.ContainsKey(id) || ResolveDesktopWidget(id)==null) return;
         if (!_settings.DesktopWidgets.Contains(id)) _settings.DesktopWidgets.Add(id);
         _settings.WidgetsHidden = false;
         ShowWidget(id);
@@ -663,7 +689,7 @@ public partial class MainWindow
     {
         if (undo && _widgets.ContainsKey(id) && !Settings.ReadOnly)
         {
-            var name = WidgetKinds.FirstOrDefault(k => k.Id == id)?.Name ?? id;
+            var name = ResolveDesktopWidget(id)?.Name ?? id;
             ShowToast("\uE7A7", L.F("«{0}» убран", name), L.T("Нажмите, чтобы вернуть"), () => { AddWidget(id); RefreshGallery(); }, ms: 5000);
         }
         _openWidgets.Remove(id);
@@ -687,7 +713,7 @@ public partial class MainWindow
 
     private void ShowWidget(string id)
     {
-        var kind = WidgetKinds.FirstOrDefault(k => k.Id == id);
+        var kind = ResolveDesktopWidget(id);
         if (kind == null || _widgets.ContainsKey(id)) return;
         var size = SizeFor(kind);
         var (cw, ch) = SizeOf(size);
@@ -745,7 +771,7 @@ public partial class MainWindow
     private void FillWidgetMenu(ContextMenu menu, string id)
     {
         menu.Items.Clear();
-        var kind = WidgetKinds.First(k => k.Id == id);
+        var kind = ResolveDesktopWidget(id)??throw new InvalidOperationException("Unknown desktop widget.");
         MenuItem Item(string header, string glyph, Action click)
         {
             var mi = new MenuItem { Header = header, Icon = new TextBlock { Text = glyph, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 14 } };
@@ -845,7 +871,7 @@ public partial class MainWindow
             Log.Write($"widget {id}: its glide never ended, stopped");
             w.Spring.Stop();
         }
-        var kind = WidgetKinds.FirstOrDefault(k => k.Id == id);
+        var kind = ResolveDesktopWidget(id);
         if (kind == null || !(kind.Expands || id == "calc" && LayoutOf(SizeFor(kind)) != WidgetSize.Large)) return;
         _widgetEditor?.Close();
         foreach (var other in _openWidgets.Keys.ToList()) CollapseWidget(other);
@@ -1081,7 +1107,7 @@ public partial class MainWindow
     private static string Bytes(double b) => b >= 1 << 30 ? $"{b / (1 << 30):0.0} GB" : b >= 1 << 20 ? $"{b / (1 << 20):0.0} MB" : $"{b / 1024:0} KB";
 
     /// <summary>Builds the widget into body (wash = its colour layer); returns what refreshes it every second.</summary>
-    private Action BuildWidget(string id, Grid body, Border wash) => id switch
+    private Action BuildWidget(string id, Grid body, Border wash) => ResolveDesktopWidgetKind(id) switch
     {
         "worldclock" when _buildSize == WidgetSize.Large => WorldClockBig(body),
         "month" when _buildSize == WidgetSize.Large => MonthWidget(body, big: true),
@@ -1403,7 +1429,7 @@ public partial class MainWindow
     /// <summary>The level tiles: the card fills from the bottom with colour, the number large in the corner.</summary>
     private Action LevelWidget(string id, Grid body, Border wash)
     {
-        var kind = WidgetKinds.First(k => k.Id == id);
+        var kind = ResolveDesktopWidget(id)??throw new InvalidOperationException("Unknown desktop widget.");
         var (c1, c2, glyph) = id switch
         {
             "cpu" => (Color.FromRgb(0xFF, 0x37, 0x5F), Color.FromRgb(0xFF, 0x9F, 0x0A), ""),

@@ -63,7 +63,7 @@ public static class HookRelay
 
     private static string ReadToken()
     {
-        foreach (var path in new[] { ClaudeBridge.TokenPath })
+        foreach (var path in new[] { ClaudeBridge.TokenPath, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DynamicIsland", "bridge.token") })
         {
             try { if (File.Exists(path)) return File.ReadAllText(path).Trim(); }
             catch (IOException) { }   // being written: the next path, or nothing

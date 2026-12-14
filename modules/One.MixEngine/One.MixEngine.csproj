@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\Services\OneVolumeCompensation.cs" Link="OneVolumeCompensation.cs" />
+    <Compile Include="..\..\Services\OneMixStartupRoutes.cs" Link="OneMixStartupRoutes.cs" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <None Update="NAudio-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

@@ -39,13 +39,12 @@ static class Program
                     using (var context = new ApplicationContext())
                     using (var watchdog = new System.Windows.Forms.Timer {Interval=750}) {
                         var handle = form.Handle; // only for local IPC dispatch. Never show or register a tray icon.
-                        var idle = Stopwatch.StartNew();
-                        watchdog.Tick += (s,e) => {
-                            if (form.OneEngineHasWork) idle.Restart();
-                            if (parent.HasExited || idle.ElapsedMilliseconds >= 15000) context.ExitThread();
-                        };
+                        // Keep the worker warm with its owning One process. Its audio scans still idle
+                        // when no mixer page or routed stream needs them.
+                        watchdog.Tick += (s,e) => { if (parent.HasExited) context.ExitThread(); };
                         using (var bridge = new OneMixBridge(form,nonce.ToString("N"))) {
                             watchdog.Start();
+                            form.StartOneSavedRoutes();
                             Application.Run(context);
                         }
                         form.StopOneEngine();

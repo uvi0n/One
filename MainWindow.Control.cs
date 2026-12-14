@@ -43,16 +43,19 @@ public partial class MainWindow
         AddPower("", L.T("Перезагрузка"), () => { if (ConfirmPower(L.T("Перезагрузить компьютер?"))) ControlCenter.Restart(); });
         AddPower("", L.T("Выключение"), () => { if (ConfirmPower(L.T("Выключить компьютер?"))) ControlCenter.ShutDown(); });
 
+        InitPeripheralBatteryCard();
+
         _controlTimer.Tick += async (_, _) => await Measure("control", RefreshControlsAsync);
         IsVisibleChanged += (_, _) => UpdateControlTimer();
         SystemPage.IsVisibleChanged += (_, _) => UpdateControlTimer();
+        SystemContent.IsVisibleChanged += (_, _) => UpdateControlTimer();
 
         if (_settings.CleanDesktop && !IsToolRun) CleanDesktop.Apply(true, _settings.TaskbarWasAutoHide, _settings.IconsWereVisible);
     }
 
     private void UpdateControlTimer()
     {
-        if (SystemPage.IsVisible) { _controlTimer.Start(); _ = RefreshControlsAsync(); }
+        if (SystemPage.IsVisible && SystemContent.IsVisible) { _controlTimer.Start(); _ = RefreshControlsAsync(); }
         else _controlTimer.Stop();
     }
 

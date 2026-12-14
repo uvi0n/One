@@ -111,7 +111,7 @@ public partial class MainWindow
         void Refresh() { if (_widgets.TryGetValue(id, out var w)) ApplyWidgetFrame(id, w); _settings.Save(); }
         void Rebuild()
         {
-            if (_widgets.TryGetValue(id, out var w) && WidgetKinds.FirstOrDefault(k => k.Id == id) is { } kind) SwapContent(w, id, SizeFor(kind));
+            if (_widgets.TryGetValue(id, out var w) && ResolveDesktopWidget(id) is { } kind) SwapContent(w, id, SizeFor(kind));
             _settings.Save();
             ShowWidgetEditor(id);
         }

@@ -41,7 +41,7 @@ public partial class MainWindow
         foreach (var page in AllPages)
         {
             if (page == next) continue;
-            if (page == was && page.IsVisible && _mode == Mode.Expanded && !Services.Motion.Reduced && !HasNativeWindow(page)) LeavePage(page, slide);
+            if (page == was && page.IsVisible && _mode == Mode.Expanded && TransitionMs > 0 && !HasNativeWindow(page)) LeavePage(page, slide);
             else if (page.Visibility != Visibility.Collapsed || page.Opacity < 1 || !page.IsHitTestVisible) { page.Visibility = Visibility.Collapsed; ResetPage(page); }
         }
         next.IsHitTestVisible = true;
@@ -59,12 +59,12 @@ public partial class MainWindow
             tt = new TranslateTransform();
             page.RenderTransform = new TransformGroup { Children = { st, tt } };
         }
-        var dur = TimeSpan.FromMilliseconds(150);
-        tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-slide * 0.45, dur) { EasingFunction = CssEase });
+        var dur = TimeSpan.FromMilliseconds(TransitionMs * .42);
+        tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-slide * .16, dur) { EasingFunction = CssEase });
         var shrink = new DoubleAnimation(0.985, dur) { EasingFunction = CssEase };
         st.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
         st.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
-        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(130)) { EasingFunction = CssEase };
+        var fade = new DoubleAnimation(0, dur) { EasingFunction = CssEase };
         fade.Completed += (_, _) =>
         {
             if (gen != _leaveGen || ReferenceEquals(page, _shownPage)) return;   // switched again meanwhile

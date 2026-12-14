@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
@@ -144,9 +144,12 @@ public partial class MainWindow
     /// The theme gallery is a list of colours kept in the project's GitHub repository. Only names and
     /// colours are read (nothing runs), every value is checked, at most 60 themes.
     /// </summary>
+    // App releases and the gallery are independent feeds.
+    private static bool ThemeFeedConfigured => false;
+
     private async Task LoadThemeStoreAsync()
     {
-        if (!Updater.ChannelConfigured)
+        if (!ThemeFeedConfigured)
         {
             ThemeStoreStatus.Text = L.T("Онлайн-галерея uvi0n появится позже.");
             Remeasure();

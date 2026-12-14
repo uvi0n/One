@@ -129,7 +129,17 @@ public sealed class AudioService
 
     // The current player can be routed to a different device from the Windows default.
     // Never use the main device's volume as a fallback for a music-only control.
-    internal int? MusicVolume(string appId, int? requested = null)
+    internal int? MusicVolume(string appId, int? requested = null) =>
+        MusicVolume(_enumerator, appId, requested);
+
+    // COM objects are created, used and disposed on the same worker for background reads.
+    internal static int? ReadMusicVolume(string appId)
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        return MusicVolume(enumerator, appId, null);
+    }
+
+    private static int? MusicVolume(MMDeviceEnumerator enumerator, string appId, int? requested)
     {
         if (string.IsNullOrWhiteSpace(appId)) return null;
         int? applied = null;
@@ -137,7 +147,7 @@ public sealed class AudioService
         var seen = new Dictionary<int, int>();
         try
         {
-            foreach (var endpoint in _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            foreach (var endpoint in enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             using (endpoint)
             {
                 try
@@ -314,14 +324,23 @@ public sealed class AudioService
         }
     }
 
+    // Use this from a background worker; all COM objects are created and released on the same thread.
+    internal static List<AppSound> SnapshotAppSounds(bool meter, int limit, bool checkAdjustable, Predicate<string> include)
+    {
+        var probe = new AudioService();
+        try { return probe.AppSounds(meter, limit, checkAdjustable, include); }
+        finally { probe.Forget(); probe._enumerator.Dispose(); }
+    }
+
     /// <summary>Programs with their own sound right now (one row per program, at most eight).</summary>
-    public List<AppSound> AppSounds(bool meter = false, int limit = 8, bool checkAdjustable = false)
+    public List<AppSound> AppSounds(bool meter = false, int limit = 8, bool checkAdjustable = false, Predicate<string>? include = null)
     {
         var result = new List<AppSound>();
         try
         {
             foreach (var (name, s) in LiveSessions())
             {
+                if (include?.Invoke(name) == false) continue;
                 bool signal = false, adjustable = !checkAdjustable;
                 if (meter)
                     try { signal = s.AudioMeterInformation.MasterPeakValue > 0.00015f; } catch { }

@@ -19,7 +19,8 @@ public partial class MainWindow
     private long _uiBeat = Environment.TickCount64;
     private volatile string _uiStep = "start";
     private System.Threading.Timer? _stallTimer;
-    private bool _stallLogged;
+    private int _stallLogged;
+    internal static bool IsReportableUiGap(long milliseconds) => milliseconds is >= 850 and < 120_000;
 
     /// <summary>Called on the UI thread at the start of anything that could take long: a heartbeat with a name.</summary>
     private void UiStep(string what)
@@ -38,14 +39,14 @@ public partial class MainWindow
         _stallTimer = new System.Threading.Timer(_ =>
         {
             long late = Environment.TickCount64 - Interlocked.Read(ref _uiBeat);
-            if (late is > 4000 and < 120000)   // longer than that is the computer waking from sleep, not a hang
+            if (IsReportableUiGap(late))   // ignore resume gaps; report at most once for this pause
             {
-                if (_stallLogged) return;
-                _stallLogged = true;
-                Log.Write($"ui thread not answering for {late / 1000} s, last step: {_uiStep}");
+                if (Interlocked.Exchange(ref _stallLogged, 1) != 0) return;
+                Log.Write($"ui thread not answering for {late} ms, last step: {_uiStep}");
             }
-            else _stallLogged = false;
-        }, null, 3000, 1000);
+            else Interlocked.Exchange(ref _stallLogged, 0);
+        }, null, 3000, 250);
+        Closed += (_, _) => { _stallTimer?.Dispose(); _stallTimer = null; };
     }
 
     /// <summary>Sets up one feature; if it fails, the log says which and the rest of the island still starts.</summary>

@@ -145,11 +145,19 @@ sealed partial class MixForm{
         string hp=Id(ears),pc=Id(stream);int rev=routeRevision;bool meter=(userLevels.HideIdle&&Visible)||OneMeterDemand;
         System.Threading.ThreadPool.QueueUserWorkItem(_=>{
             AppSource[] rows=null;
+            bool spare=false;
             try{rows=WindowsMix.Scan(hp,pc,meter);}catch{}
+            if(hp!="")try{
+                using(var devices=new NAudio.CoreAudioApi.MMDeviceEnumerator()){
+                    string packed;
+                    spare=EarLease.SpareName(devices,hp,out packed)!=null;
+                }
+            }catch{}
             try{BeginInvoke(new Action(()=>{
                 scanBusy=false;
                 if(IsDisposed||Disposing||(!Visible&&!AnyMirrors&&!WatchSaved&&!OneBridgeDemand))return;
                 if(hp!=Id(ears)||pc!=Id(stream)||rev!=routeRevision||meter!=((userLevels.HideIdle&&Visible)||OneMeterDemand)){RefreshApps();return;}
+                oneHasSpare=spare;
                 if(rows!=null){if(meter)measuredOnce=true;DrawAppSnapshot(rows,true,meter);}
                 else if(appInfo!=null)appInfo.Text="Аудиоустройства недоступны";
             }));}catch(InvalidOperationException){}
@@ -294,7 +302,7 @@ sealed partial class MixForm{
         public AppSource Row;
         public int Ear,Pc;
         public string Hp,PcEndpoint;
-        public bool WantHead,WantDesk,StartedHead,StartedDesk;
+        public bool WantHead,WantDesk,StartedHead,StartedDesk,SaveHead;
         public AppMirror Head,Desk;
         public EarLease Lease;
         public volatile bool Cancelled;
@@ -327,7 +335,8 @@ sealed partial class MixForm{
         if(!AllowAppCopy(row,headphones)){if(interactive)Note(SpotifyDirectHint);return;}
         if(interactive){
             if(userLevels.Paused)PauseProfiles(false);
-            if(userLevels.Set(row.Key,gain,headphones))MarkProfiles();
+            // A failed first handoff should not enroll a new app for automatic rerouting.
+            if((!headphones||mirrors.ContainsKey(row.Key))&&userLevels.Set(row.Key,gain,headphones))MarkProfiles();
         }
         List<AppMirror> current;
         if((headphones?mirrors:winBoosts).TryGetValue(row.Key,out current)){
@@ -343,7 +352,7 @@ sealed partial class MixForm{
             pendingSplits.Add(row.Key,p);
             p.Delay.Tick+=(s,e)=>{p.Delay.Stop();p.Delay.Dispose();p.Delay=null;PrepareSplit(p);};
         }
-        if(headphones){p.WantHead=true;p.Ear=gain;}
+        if(headphones){p.WantHead=true;p.Ear=gain;p.SaveHead|=interactive;}
         else{p.WantDesk=true;p.Pc=gain;}
         if(p.Delay!=null){p.Delay.Stop();p.Delay.Start();}
     }
@@ -363,7 +372,7 @@ sealed partial class MixForm{
             string headError=null,deskError=null;
             try{
                 var ids=WindowsMix.ActivePids(p.Row.Key);
-                if(ids.Length!=1)throw new InvalidOperationException("Включи звук в приложении. Нужен один активный аудиопроцесс.");
+                if(ids.Length!=1||(p.StartedHead&&p.Row.Pids.Length==1&&ids[0]!=p.Row.Pids[0]))throw new InvalidOperationException("Включи звук в приложении. Нужен один активный аудиопроцесс.");
                 uint pid=ids[0];
                 if(p.StartedDesk&&!p.Cancelled&&AllowAppCopy(p.Row,false)){
                     try{p.Desk=OpenPcCopy(pid,p.PcEndpoint);}
@@ -391,6 +400,7 @@ sealed partial class MixForm{
                 if(p.Head!=null){
                     routeRevision++;mirrors[p.Row.Key]=new List<AppMirror>{p.Head};
                     leases[p.Row.Key]=p.Lease;earLevels[p.Row.Key]=p.Ear;
+                    if(p.SaveHead&&userLevels.Set(p.Row.Key,p.Ear,true))MarkProfiles();
                     OneTrackVolume(p.Row.Key,p.Ear,OneRoutedVolume(p.Row.Key));
                 }
                 if(p.Desk!=null){
@@ -401,7 +411,7 @@ sealed partial class MixForm{
                 Note((headphoneMode?headError??deskError:deskError??headError)??
                     (p.Head!=null&&p.Desk!=null?"Подключено: два независимых ползунка.":
                      p.Desk!=null?"Звук ПК подключён. Наушники не изменены.":"Подключены наушники."));
-                if(p.WantHead&&!p.StartedHead)SetBranch(p.Row,p.Ear,true,false);
+                if(p.WantHead&&!p.StartedHead)SetBranch(p.Row,p.Ear,true,p.SaveHead);
                 if(p.WantDesk&&!p.StartedDesk)SetBranch(p.Row,p.Pc,false,false);
             }));}catch{p.Dispose();}
         });
@@ -441,7 +451,7 @@ sealed partial class MixForm{
         }
     }
 
-    void StopMirrors(){foreach(var p in pendingSplits.Values){p.Cancelled=true;if(p.Delay!=null){p.Delay.Dispose();p.Delay=null;}} pendingSplits.Clear();foreach(var k in mirrors.Keys.ToArray())RemoveMirror(k);}
+    void StopMirrors(){oneHasSpare=false;oneStartupRoutes.Reset();foreach(var p in pendingSplits.Values){p.Cancelled=true;if(p.Delay!=null){p.Delay.Dispose();p.Delay=null;}} pendingSplits.Clear();foreach(var k in mirrors.Keys.ToArray())RemoveMirror(k);}
 }
 
 

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -59,9 +59,9 @@ public partial class MainWindow
         ApplyTabIconsMode();
         // the character comes and goes, the clock and the chosen tab's name change width, the island morphs: the
         // icons are fitted again
-        HeaderRight.SizeChanged += (_, _) => FitTabStrip();
-        TabStrip.SizeChanged += (_, _) => FitTabStrip();
-        ExpandedView.SizeChanged += (_, _) => FitTabStrip();
+        HeaderRight.SizeChanged += (_, e) => { if (e.WidthChanged) QueueTabFit(); };
+        // Selection changes queue a fit; the window spring does not remeasure every tab on every frame.
+        // Do not observe TabStrip.SizeChanged: fitting writes its own width.
     }
 
     // ================================================================ fill: tint + transparent bottom
@@ -686,6 +686,7 @@ public partial class MainWindow
             foreach (var tab in PageTabs)
             {
                 var dot = new Border { Height = 6, Width = 6, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 5, 0), Cursor = Cursors.Hand, Tag = tab };
+                dot.SetResourceReference(Border.BackgroundProperty, "Fg3");
                 var t = tab;
                 dot.MouseLeftButtonUp += (_, _) => t.IsChecked = true;
                 DotsRow.Children.Add(dot);
@@ -695,8 +696,23 @@ public partial class MainWindow
         foreach (Border dot in DotsRow.Children)
         {
             bool on = dot.Tag == current;
+            double width = on ? 18 : 6;
+            if (dot.Width == width) continue;
             dot.SetResourceReference(Border.BackgroundProperty, on ? "Fg" : "Fg3");
-            dot.BeginAnimation(WidthProperty, new DoubleAnimation(on ? 18 : 6, TimeSpan.FromMilliseconds(320)) { EasingFunction = new SpringEase { DampingRatio = 0.6 } });
+            var scale = dot.RenderTransform as ScaleTransform;
+            double drawn = dot.Width * (scale?.ScaleX ?? 1);
+            dot.Width = width;
+            if (TransitionMs == 0) { dot.RenderTransform = Transform.Identity; continue; }
+            if (scale == null || scale.IsFrozen)
+            {
+                scale = new ScaleTransform();
+                dot.RenderTransformOrigin = new Point(.5, .5);
+                dot.RenderTransform = scale;
+            }
+            // Keep the visual morph without invalidating the header's layout each frame.
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(drawn / width, 1, TimeSpan.FromMilliseconds(Math.Min(320, TransitionMs)))
+                { EasingFunction = ContentEase, FillBehavior = FillBehavior.Stop });
         }
         PageTitle.Text = current?.Content as string ?? (TabSettings.IsChecked == true ? L.T("Настройки") : "");
     }
@@ -775,7 +791,18 @@ public partial class MainWindow
         });
     }
 
-    private bool _fittingTabs;
+    private bool _fittingTabs, _tabFitQueued;
+
+    private void QueueTabFit()
+    {
+        if (_tabFitQueued) return;
+        _tabFitQueued = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _tabFitQueued = false;
+            if (!_shutDown && _mode == Mode.Expanded) FitTabStrip();
+        }, System.Windows.Threading.DispatcherPriority.Background);
+    }
 
     /// <summary>
     /// The tab icons share the header's row with its right side (the character, the menu button, the clock) and
@@ -793,10 +820,10 @@ public partial class MainWindow
             HeaderRight.Measure(any);
             double right = HeaderRight.DesiredSize.Width + 10;
             double page = CurrentPage.Width - right;
-            double now = ExpandedView.ActualWidth > 0 ? Math.Min(page, ExpandedView.ActualWidth - right) : page;
+            // Budget against the destination page, independent of the width spring.
             double StripAt(double pad, bool name) { SqueezeTabs(pad, name); TabStrip.Measure(any); return TabStrip.DesiredSize.Width; }
             bool named = StripAt(5, true) <= page;
-            double over = StripAt(10, named) - now;
+            double over = StripAt(10, named) - page;
             if (over > 0) SqueezeTabs(Math.Max(5, 10 - over / (2 * Math.Max(1, PageTabs.Count(t => t.IsChecked != true)))), named);
         }
         finally { _fittingTabs = false; }
@@ -891,6 +918,7 @@ public partial class MainWindow
             if (on) card.SetResourceReference(Border.BorderBrushProperty, "AccentBlue");
             else card.BorderBrush = Brushes.Transparent;
         }
+        RefreshOneWidgetSettings();
         GlassSwitch.IsChecked = _settings.Glass;
         TintRow.Visibility = _settings.Glass ? Visibility.Visible : Visibility.Collapsed;
         bool liquid = GlassScene;

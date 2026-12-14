@@ -6,8 +6,11 @@ namespace DynamicIsland.Services;
 internal static class OneProfile
 {
     internal static bool IsPreview { get; } = Environment.GetCommandLineArgs().Contains("--one-preview", StringComparer.Ordinal);
-    internal static string MutexName => IsPreview ? "uvi0n.One.Preview.SingleInstance" : "DynamicIsland.SingleInstance";
-    private static string DirectoryName => IsPreview ? "OnePreview" : "DynamicIsland";
+    internal static string MutexName => MutexFor(IsPreview);
+    internal static string MutexFor(bool preview) => preview ? "uvi0n.One.Preview.SingleInstance" : "uvi0n.One.SingleInstance";
+    internal static string RunValueFor(bool preview) => preview ? "uvi0n.One.Preview" : "uvi0n.One";
+    private static string DirectoryName => DirectoryFor(IsPreview);
+    internal static string DirectoryFor(bool preview) => preview ? "OnePreview" : "uvi0n.One";
     internal static string Roaming => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), DirectoryName);
     internal static string Local => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), DirectoryName);
 }

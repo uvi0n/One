@@ -99,7 +99,7 @@ public partial class MainWindow
     private void ResizeWidget(string id, WidgetSize size, bool live = false, Vector stretch = default)
     {
         if (!_widgets.TryGetValue(id, out var w) || _openWidgets.ContainsKey(id)) return;
-        var kind = WidgetKinds.FirstOrDefault(k => k.Id == id);
+        var kind = ResolveDesktopWidget(id);
         if (kind == null) return;
         if (SizeFor(kind) != size)
         {
@@ -159,7 +159,7 @@ public partial class MainWindow
     /// </summary>
     private void ResizingWidget(DesktopWidgetWindow w, Point cursor)
     {
-        var kind = WidgetKinds.First(k => k.Id == w.Id);
+        var kind = ResolveDesktopWidget(w.Id)??throw new InvalidOperationException("Unknown desktop widget.");
         var shapes = SizesOf(kind).Select(FromLetter).ToList();
         if (shapes.Count < 2) return;
         double x = w.CardX, y = w.CardY;
@@ -180,7 +180,7 @@ public partial class MainWindow
         ShowGridGhost(null);
         var to = _resizeTo;
         _resizeTo = null;
-        var kind = WidgetKinds.First(k => k.Id == w.Id);
+        var kind = ResolveDesktopWidget(w.Id)??throw new InvalidOperationException("Unknown desktop widget.");
         ResizeWidget(w.Id, to ?? SizeFor(kind));
         _settings.Save();
     }
