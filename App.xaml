@@ -1119,6 +1119,58 @@
       <Setter Property="Padding" Value="12,6"/>
     </Style>
 
+    <!-- Shared power control for system integrations. The icon is a vector,
+         so it stays recognizable regardless of the installed icon font. -->
+    <Style x:Key="UtilityPowerButton" TargetType="Button">
+      <Setter Property="Width" Value="48"/>
+      <Setter Property="Height" Value="46"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+      <Setter Property="Background" Value="{DynamicResource ChipBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource TrackBg}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="PowerChrome" CornerRadius="14"
+                    Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" SnapsToDevicePixels="True">
+              <Grid>
+                <Border x:Name="PowerTint" CornerRadius="13" Background="{DynamicResource Accent}" Opacity="0" IsHitTestVisible="False"/>
+                <Viewbox Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                  <Grid Width="24" Height="24">
+                    <Path Data="M 7,7 A 8,8 0 1 0 17,7 M 12,3 L 12,11.5"
+                          Stroke="{TemplateBinding Foreground}" StrokeThickness="2.35"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                  </Grid>
+                </Viewbox>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="active">
+                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="PowerChrome" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="PowerTint" Property="Opacity" Value="0.13"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="PowerChrome" Property="Background" Value="{DynamicResource TileBgHover}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="PowerChrome" Property="Opacity" Value="0.75"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="PowerChrome" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                <Setter TargetName="PowerChrome" Property="BorderThickness" Value="1.5"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="PowerChrome" Property="Opacity" Value="0.43"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- tinted: colour at low strength behind coloured text (set Background / Foreground) -->
     <Style x:Key="TintPill" TargetType="Button" BasedOn="{StaticResource Pill}">
       <Setter Property="BorderBrush" Value="Transparent"/>

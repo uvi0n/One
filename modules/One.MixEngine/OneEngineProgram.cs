@@ -33,6 +33,7 @@ static class Program
                 bool first;
                 using (var mutex = new Mutex(true, @"Local\uvi0n.MixTray", out first)) {
                     if (!first) return 4;
+                    EarLease.RestorePreviousRun();
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
                     using (var form = new MixForm())

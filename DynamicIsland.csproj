@@ -16,7 +16,7 @@
     <!-- the demo and test fields are set only by the runs compiled in Debug; in a release build they stay empty -->
     <NoWarn Condition="'$(Configuration)' == 'Release'">$(NoWarn);CS0649</NoWarn>
 
-    <Version>2.4.1</Version>
+    <Version>2.4.6</Version>
     <Product>One</Product>
     <Company>uvi0n</Company>
     <Authors>uvi0n</Authors>
@@ -39,9 +39,9 @@
   <ItemGroup>
     <!-- the unit tests are a project of their own -->
 
-    <Compile Remove="tests\**;modules\**;tools\BlinkShare\**\*.cs;MainWindow.Suite*.cs;Services\Suite*.cs" />
-    <None Remove="tests\**;modules\**" />
-    <Page Remove="tests\**;modules\**" />
+    <Compile Remove="tests\**;artifacts\**;modules\**;tools\BlinkShare\**\*.cs;MainWindow.Suite*.cs;Services\Suite*.cs" />
+    <None Remove="tests\**;artifacts\**;modules\**" />
+    <Page Remove="tests\**;artifacts\**;modules\**" />
   </ItemGroup>
 
   <ItemGroup>

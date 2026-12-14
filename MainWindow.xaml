@@ -903,7 +903,7 @@
               <StackPanel x:Name="SystemOverview">
               <StackPanel x:Name="SystemContent">
               <!-- control centre: radios, VPN, clean desktop, dock, power -->
-              <Border Uid="control" Style="{StaticResource Tile}" Margin="0,0,0,10">
+              <Border x:Name="ZapretControlAnchor" Uid="control" Style="{StaticResource Tile}" Margin="0,0,0,10">
                 <StackPanel>
                   <DockPanel>
                     <TextBlock x:Name="BatteryLine" DockPanel.Dock="Right" Style="{StaticResource Muted}" Visibility="Collapsed"/>
@@ -913,6 +913,81 @@
                   <WrapPanel x:Name="PowerButtons" Margin="0,10,0,0"/>
                 </StackPanel>
               </Border>
+              <StackPanel x:Name="SystemNetworkTools" Margin="0,0,0,6" Loaded="SystemNetworkTools_Loaded"
+                          IsVisibleChanged="SystemNetworkTools_VisibilityChanged">
+              <UniformGrid Rows="1" Margin="-3,0,-3,0">
+              <Grid x:Name="ZapretSection" Margin="3,0" Visibility="Collapsed">
+                <Border x:Name="ZapretTile" Style="{StaticResource Tile}" Margin="0" Visibility="Collapsed">
+                  <StackPanel>
+                    <DockPanel>
+                      <Button x:Name="ZapretFold" DockPanel.Dock="Right" Style="{StaticResource ToolChip}" Content="Свернуть"
+                              MinWidth="84" Margin="10,0,0,0" Click="ZapretFold_Click"/>
+                      <StackPanel>
+                        <TextBlock Text="Zapret" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="ZapretStatus" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <StackPanel x:Name="ZapretBody">
+                    <DockPanel x:Name="ZapretProfileRow" Margin="0,10,0,0">
+                      <StackPanel DockPanel.Dock="Left" Width="54" Margin="0,0,5,0">
+                        <Button x:Name="ZapretPower" Style="{StaticResource UtilityPowerButton}" Click="ZapretPower_Click"/>
+                        <TextBlock x:Name="ZapretPowerCaption" Style="{StaticResource Muted}" FontSize="9" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                      </StackPanel>
+                      <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="Профиль Zapret" Style="{StaticResource Muted}" FontSize="11" Margin="0,0,0,3"/>
+                      <ComboBox x:Name="ZapretProfile" MinHeight="30" HorizontalAlignment="Stretch"
+                                AutomationProperties.Name="Профиль Zapret" SelectionChanged="ZapretProfile_SelectionChanged"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <WrapPanel x:Name="ZapretActions" Margin="0,8,0,0">
+                      <Button x:Name="ZapretService" MinHeight="30" MinWidth="88" Style="{StaticResource ToolChip}" Content="Настроить" Click="ZapretService_Click" Margin="0,0,6,0"/>
+                      <Button x:Name="ZapretChangeFolder" Style="{StaticResource ToolChip}" MinHeight="30" MinWidth="88" Content="Сменить папку" Click="ZapretChooseFolder_Click"/>
+                    </WrapPanel>
+                    <WrapPanel Margin="0,8,0,0">
+                      <Button x:Name="ZapretUpdateButton" Style="{StaticResource ToolChip}" Content="Проверить обновления"
+                              MinHeight="30" Visibility="Collapsed" Click="ZapretUpdate_Click"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="ZapretUpdateStatus" Style="{StaticResource Muted}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                    <TextBlock x:Name="ZapretNote" Style="{StaticResource Muted}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </Grid>
+              <Border x:Name="TgSection" Style="{StaticResource Tile}" Margin="3,0" Visibility="Collapsed">
+                <StackPanel>
+                  <StackPanel>
+                    <TextBlock Text="TG WS Proxy" FontSize="15" FontWeight="SemiBold"/>
+                    <WrapPanel Margin="0,2,0,0">
+                      <TextBlock x:Name="TgStatus" Style="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,8,0"/>
+                      <TextBlock x:Name="TgVersion" Style="{StaticResource Muted}" FontSize="11"/>
+                    </WrapPanel>
+                  </StackPanel>
+                  <StackPanel x:Name="TgControls" Margin="0,10,0,0" Visibility="Collapsed">
+                    <DockPanel>
+                      <StackPanel DockPanel.Dock="Left" Width="54" Margin="0,0,5,0">
+                        <Button x:Name="TgPrimary" Style="{StaticResource UtilityPowerButton}" Click="TgToggle_Click"/>
+                        <TextBlock x:Name="TgPrimaryCaption" Style="{StaticResource Muted}" FontSize="9" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                      </StackPanel>
+                      <StackPanel VerticalAlignment="Center">
+                        <Button x:Name="TgMenu" Style="{StaticResource ToolChip}" Content="Настройки прокси" Click="TgMenu_Click" HorizontalAlignment="Left" Margin="0,0,0,4"/>
+                        <Button x:Name="TgUpdate" Style="{StaticResource ToolChip}" Content="Проверить обновления" Click="TgUpdate_Click" HorizontalAlignment="Left" Margin="0,0,0,4"/>
+                        <Button x:Name="TgConnect" Style="{StaticResource ToolChip}" Content="Сменить файл" Click="TgChoose_Click" HorizontalAlignment="Left"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </StackPanel>
+                  <TextBlock x:Name="TgNote" Style="{StaticResource Muted}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                  <CheckBox x:Name="TgAutoStart" Style="{StaticResource Switch}" Content="Автозапуск с Windows" FontSize="11"
+                            Margin="0,8,0,0" Visibility="Collapsed" Click="TgAutoStart_Click"/>
+                </StackPanel>
+              </Border>
+              </UniformGrid>
+              <WrapPanel>
+                <Button x:Name="ZapretConnect" Style="{StaticResource ToolChip}" Content="Выбрать папку с Zapret"
+                        Visibility="Collapsed" Margin="0,6,6,0" Click="ZapretChooseFolder_Click"/>
+                <Button x:Name="TgInstallConnect" Style="{StaticResource ToolChip}" Content="Подключить TG WS Proxy"
+                        Visibility="Collapsed" Margin="0,6,6,0" Click="TgChoose_Click"/>
+              </WrapPanel>
+              </StackPanel>
               <Border x:Name="MixerTile" Style="{StaticResource Tile}" Margin="0,0,0,10" Visibility="Collapsed">
                 <StackPanel>
                   <DockPanel>
@@ -1523,6 +1598,9 @@
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
                   <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="ЗАПУСК" Margin="0,0,0,10"/>
+                    <CheckBox x:Name="ZapretVisibilitySwitch" Style="{StaticResource Switch}" Content="Показывать Zapret в системе"
+                              Loaded="ZapretVisibilitySwitch_Loaded" IsVisibleChanged="ZapretVisibilitySwitch_VisibleChanged" Click="ZapretVisibilitySwitch_Click"/>
+                    <CheckBox x:Name="TgVisibilitySwitch" Style="{StaticResource Switch}" Content="Показывать TG WS Proxy в системе" Click="TgVisibility_Click"/>
                     <CheckBox x:Name="AutostartSwitch" Style="{StaticResource Switch}" Click="Autostart_Click" Content="Запускать вместе с Windows"/>
                     <CheckBox x:Name="CleanDesktopSwitch" Style="{StaticResource Switch}" Click="CleanDesktopSwitch_Click"
                               Content="Чистый рабочий стол: прятать значки"/>

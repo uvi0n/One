@@ -33,7 +33,7 @@ internal static class OneBlinkWorker
                 chars += files[i].Length;
                 if (chars > 24000 || !IsRegularLocalFile(files[i])) return 2;
             }
-            using (var session = new Session(files, false, 1))
+            using (var session = new Session(files, false, DateTime.MaxValue, true))
             using (var link = new Link(session, provider))
             {
                 var ended = new CancellationTokenSource();
@@ -41,7 +41,7 @@ internal static class OneBlinkWorker
                 var pipe = new Thread(delegate() { try { Console.ReadLine(); } finally { ended.Cancel(); } });
                 pipe.IsBackground = true;
                 pipe.Start();
-                var keep = Task.Delay(TimeSpan.FromHours(1), ended.Token);
+                var keep = Task.Delay(Timeout.Infinite, ended.Token);
                 var run = link.Run((url, _) => Console.WriteLine(url == null ? "PENDING" : "READY " + url));
                 return Task.WhenAny(keep, run).GetAwaiter().GetResult() == run ? 1 : 0;
             }

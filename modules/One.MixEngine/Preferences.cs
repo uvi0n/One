@@ -133,7 +133,7 @@ sealed partial class MixForm {
         if(!WatchSaved||preview||route!=null||!oneHasSpare||Id(ears)==""||pendingSplits.Count!=0||BranchCount()>=8)return;
         foreach(var row in rows){
             int saved=userLevels.For(row.Key)?.Head??-1;
-            if(!DynamicIsland.Services.OneMixStartupRoutes.Eligible(saved,row.Active,row.CanAdjust,row.Pids.Length,row.OnBoostOutput)||
+            if(!row.Signal||!DynamicIsland.Services.OneMixStartupRoutes.Eligible(saved,row.Active,row.CanAdjust,row.Pids.Length,row.OnBoostOutput)||
                 mirrors.ContainsKey(row.Key)||!oneStartupRoutes.Claim(row.Key,row.Pids[0]))continue;
             // Prepare only explicitly saved headphone routes, one at a time. Never create a PC copy.
             SetBranch(row,saved,true,false);

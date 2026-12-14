@@ -538,23 +538,44 @@ public partial class MainWindow
         Kick(3);
     }
 
-    private void ShareViaBlink(string[] files)
+    private async void ShareViaBlink(string[] files)
     {
-        if (_dropWorking) return;
-        var selection = BlinkShare.PrepareFiles(files);
-        if (selection == null)
-        {
-            ShowToast("\uE783", L.T("Не получилось"), L.T("Для Blink выбери обычные файлы, не более 128."));
-            return;
-        }
-
-        // Staging is strictly local. No sockets or helper are started by this first action.
-        DropTitle.Text = L.T("Поделиться через Blink");
-        DropSubtitle.Text = L.F("{0} файл(ов)", selection.Length);
+        if (_dropWorking || !ReferenceEquals(_dropped, files)) return;
+        _dropWorking = true;
+        using var scan = new CancellationTokenSource();
+        void CloseScan(object? _, EventArgs __) => scan.Cancel();
+        Closed += CloseScan;
+        BlinkSelection? selection = null;
+        DropSubtitle.Text = L.T("Проверяем выбранные файлы и папки…");
         DropActions.Children.Clear();
+        AddDropAction("\uE711", L.T("Отменить"), scan.Cancel, keepOpen: true);
+        MorphTo(TargetSize(Mode.Drop));
+        Kick(3);
+        try { selection = await Task.Run(() => BlinkSelection.Scan(files, scan.Token), scan.Token); }
+        catch (OperationCanceledException) when (scan.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or OverflowException)
+        {
+            ShowToast("\uE783", L.T("Не получилось"),
+                L.T("Проверь, что выбраны доступные локальные файлы и папки без символических ссылок."));
+        }
+        finally
+        {
+            _dropWorking = false;
+            Closed -= CloseScan;
+        }
+        if (!IsLoaded || !ReferenceEquals(_dropped, files)) return;
+        if (selection == null || scan.IsCancellationRequested) { ShowDropped(files); return; }
+
+        // Scan only, no archive and no network until the user explicitly confirms.
+        DropTitle.Text = L.T("Поделиться через Blink");
+        DropSubtitle.Text = $"{L.F("{0} файл(ов)", selection.FileCount)} · {DownloadWatcher.FormatBytes(selection.Bytes)}";
+        DropActions.Children.Clear();
+        var summary = selection.Archive
+            ? L.T("Будет создан временный ZIP с подпапками, включая скрытые файлы. Для архива нужно свободное место.")
+            : L.T("Файлы будут передаваться напрямую с этого ПК.");
         var consent = new TextBlock
         {
-            Text = L.T("Сначала Cloudflare, если не получится — localhost.run. Любой со ссылкой сможет скачать выбранные файлы до остановки обмена."),
+            Text = summary + Environment.NewLine + L.T("Сначала Cloudflare, если не получится — localhost.run. Любой, у кого есть ссылка, сможет скачать выбранное, пока обмен включён."),
             Width = Math.Max(200, DropView.Width - 16), TextWrapping = TextWrapping.Wrap, FontSize = 12,
             Margin = new Thickness(0, 0, 0, 8),
         };
@@ -566,7 +587,7 @@ public partial class MainWindow
         Kick(3);
     }
 
-    private async Task CreateBlinkLink(string[] selection, string[] original)
+    private async Task CreateBlinkLink(BlinkSelection selection, string[] original)
     {
         if (_dropWorking || !ReferenceEquals(_dropped, original)) return;
         _dropWorking = true;
@@ -591,13 +612,29 @@ public partial class MainWindow
             Kick(3);
         }
 
+        BlinkArchiveStaging? staged = null;
         try
         {
+            if (selection.Archive) staged = new BlinkArchiveStaging();
+            if (staged != null)
+            {
+                DropSubtitle.Text = L.T("Собираем ZIP на этом ПК…");
+                DropActions.Children.Clear();
+                AddDropAction("\uE711", L.T("Отменить"), stop.Cancel, keepOpen: true);
+                MorphTo(TargetSize(Mode.Drop));
+                Kick(3);
+                await Task.Run(() => selection.WriteArchiveAsync(staged.PathToArchive, stop.Token), stop.Token);
+            }
             Status(false, null);
-            await BlinkShare.RunAutomatic(selection, new Progress<(bool Backup, string? Link)>(p => Status(p.Backup, p.Link)), stop.Token);
+            var files = staged == null ? selection.DirectFiles! : new[] { staged.PathToArchive };
+            await BlinkShare.RunAutomatic(files, new Progress<(bool Backup, string? Link)>(p => Status(p.Backup, p.Link)), stop.Token);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception) when (stop.IsCancellationRequested) { }
+        catch (BlinkDiskSpaceException)
+        {
+            ShowToast("\uE783", L.T("Не хватает места"), L.T("Для временного ZIP нужно свободное место на системном диске."));
+        }
         catch (TimeoutException)
         {
             ShowToast("\uE783", L.T("Blink недоступен"), L.T("Ни Cloudflare, ни запасной сервис не дали рабочую ссылку."));
@@ -614,6 +651,7 @@ public partial class MainWindow
         finally
         {
             stop.Cancel();
+            staged?.Dispose();
             Closed -= CloseSharing;
             _dropWorking = false;
             if (IsLoaded && ReferenceEquals(_dropped, original)) ShowDropped(original);

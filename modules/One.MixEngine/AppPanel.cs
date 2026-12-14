@@ -146,7 +146,7 @@ sealed partial class MixForm{
         System.Threading.ThreadPool.QueueUserWorkItem(_=>{
             AppSource[] rows=null;
             bool spare=false;
-            try{rows=WindowsMix.Scan(hp,pc,meter);}catch{}
+            try{rows=WindowsMix.Scan(hp,pc,meter||WatchSaved);}catch{}
             if(hp!="")try{
                 using(var devices=new NAudio.CoreAudioApi.MMDeviceEnumerator()){
                     string packed;
@@ -383,9 +383,10 @@ sealed partial class MixForm{
                         if(p.Hp=="")throw new InvalidOperationException("Сначала выбери наушники в настройках.");
                         p.Head=new AppMirror(pid,p.Hp,-36);
                         if(!p.Head.WaitReady(1800))throw new InvalidOperationException("Не удалось открыть наушники. Обычный звук не изменён.");
+                        if(!p.Head.WaitForInput(0,1000,()=>p.Cancelled))throw new InvalidOperationException("Mix не получает звук приложения. Обычный выход не изменён.");
                         if(p.Cancelled){p.Dispose();return;}
                         p.Lease=new EarLease(pid,p.Row.Path,p.Hp);
-                        if(!p.Lease.WaitAlternate(pid,p.Hp))throw new InvalidOperationException("Наушники: приложение не перешло на отдельный выход. Обычный звук возвращён.");
+                        if(!p.Lease.WaitAlternate(pid,p.Hp,()=>p.Cancelled)||!p.Head.WaitForInput(p.Head.RawSignalFrames,900,()=>p.Cancelled))throw new InvalidOperationException("Наушники: приложение не перешло на отдельный выход. Обычный звук возвращён.");
                     }catch(Exception e){
                         headError=e.Message;
                         if(p.Head!=null){p.Head.Dispose();p.Head=null;}

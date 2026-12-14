@@ -37,6 +37,11 @@ $session = [IO.File]::ReadAllText($sessionPath)
 $before = 'byte[] bytes=Extras.Thumbnail(sources[i].Name);r.ContentType="image/jpeg";r.ContentLength64=bytes.Length;if(q.HttpMethod!="HEAD")r.OutputStream.Write(bytes,0,bytes.Length);r.Close();'
 if (!$session.Contains($before)) { throw 'Expected thumbnail route not found in pinned source.' }
 $session = $session.Replace($before, 'Reply(c,404,"");')
+$privateConstructor = 'private Session(string[] files,bool receive,DateTime expires,bool listen)'
+if (!$session.Contains($privateConstructor)) { throw 'Expected session constructor not found in pinned source.' }
+# One owns the link lifetime; it stops on explicit cancellation or pipe EOF.
+$session = $session.Replace($privateConstructor, 'internal Session(string[] files,bool receive,DateTime expires,bool listen)')
+
 $session = [regex]::Replace($session, 'string thumb=\(item\.Length[^\r\n]+?:"";', 'string thumb="";')
 if ($session.Contains('src=''thumb/')) { throw 'Expected thumbnail markup not removed.' }
 [IO.File]::WriteAllText($sessionPath, $session, [Text.UTF8Encoding]::new($false))

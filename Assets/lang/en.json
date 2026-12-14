@@ -1461,5 +1461,16 @@
   "В этой сборке One отсутствует проверенный модуль Blink.": "This One build does not include a verified Blink module.",
   "Не удалось создать или сохранить подключение.": "Could not create or maintain the connection.",
   "Сворачивать One на панель задач при развёрнутом окне": "Move One to the taskbar when an app is maximized",
-  "Срабатывает для обычных развёрнутых окон и полноэкранных приложений на мониторе с островом.": "Works for maximized windows and fullscreen apps on the island's monitor."
+  "Срабатывает для обычных развёрнутых окон и полноэкранных приложений на мониторе с островом.": "Works for maximized windows and fullscreen apps on the island's monitor.",
+  "Профиль Zapret": "Zapret profile",
+  "Подключить Zapret": "Connect Zapret",
+  "Сменить папку": "Change folder",
+  "Завершить": "Stop",
+  "Показывать Zapret в системе": "Show Zapret in System",
+  "Выбрать папку с Zapret": "Choose Zapret folder",
+  "Показывать TG WS Proxy в системе": "Show TG WS Proxy in System",
+  "Запускать TG WS Proxy вместе с Windows": "Run TG WS Proxy at Windows sign-in",
+  "Меню прокси": "Proxy menu",
+  "Релизы Flowseal": "Flowseal releases",
+  "Подключить программу": "Connect app"
 }

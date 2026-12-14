@@ -79,6 +79,15 @@ public sealed class Settings
     /// <summary>The settings of this run, read on first use (tests never read the user's file).</summary>
     public static Settings Current => _current.Value;
 
+    public string TgWsProxyPath { get; set; } = "";
+    public bool TgWsProxyHidden { get; set; }
+
+    public string ZapretFolder { get; set; } = "";
+    public bool ZapretCardHidden { get; set; }
+    public bool ZapretCardCollapsed { get; set; }
+    public bool ZapretAboveControl { get; set; }
+    public string ZapretProfile { get; set; } = "general.bat";
+
     // weather
     public string City { get; set; } = "";
 

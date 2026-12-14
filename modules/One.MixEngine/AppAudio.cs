@@ -1,4 +1,4 @@
-﻿
+
 using System;
 using System.IO;
 using System.Linq;
@@ -206,7 +206,13 @@ sealed class AppMirror:IDisposable{
     volatile bool started;
     readonly BranchPeak outputPeak=new BranchPeak();
     public int Peak(int now){return started&&!disposed&&Problem==null?outputPeak.Read(now):-1;}
-    long frames, signalFrames;
+    long frames, signalFrames, rawSignalFrames;
+    public long RawSignalFrames{get{return Interlocked.Read(ref rawSignalFrames);}}
+    public bool WaitForInput(long prior,int ms,Func<bool> cancel){
+        var timer=Stopwatch.StartNew();
+        while(timer.ElapsedMilliseconds<ms&&!cancel()&&Problem==null){if(RawSignalFrames>prior)return true;Thread.Sleep(30);}
+        return false;
+    }
     public long SignalFrames{get{return Interlocked.Read(ref signalFrames);}}
     public long Frames{get{return Interlocked.Read(ref frames);}}
     public volatile string Problem;
@@ -261,6 +267,7 @@ sealed class AppMirror:IDisposable{
                 var f=WaveFormat.CreateIeeeFloatWaveFormat(44100,2);
                 var queue=new BufferedWaveProvider(f){BufferDuration=TimeSpan.FromMilliseconds(225),DiscardOnBufferOverflow=true,ReadFully=true};
                 using(var output=new WasapiOut(device,AudioClientShareMode.Shared,true,60)){
+                    output.PlaybackStopped+=(sender,args)=>{if(!disposed){Problem=args.Exception?.Message??"Вывод в наушники остановился.";stop.Set();}};
                     output.Init(queue);output.Play();Check(client.Start());started=true;ready.Set();
                     var waits=new WaitHandle[]{stop,signal};
                     short[] input=new short[0];float[] lut=new float[0];byte[] bytes=new byte[0];float ramp=0;
@@ -276,12 +283,14 @@ sealed class AppMirror:IDisposable{
                                     float peak=0f;
                                     if((flags&2)!=0||ptr==IntPtr.Zero)Array.Clear(lut,0,samples);
                                     else{
-                                        Marshal.Copy(ptr,input,0,samples);float level=gain;
+                                        Marshal.Copy(ptr,input,0,samples);float level=gain;bool hasInput=false;
                                         for(int i=0;i<samples;i++){
+                                            if(Math.Abs((int)input[i])>5)hasInput=true;
                                             if((i&1)==0)ramp+=(level-ramp)*.00072f;
                                             float sample=lut[i]=DSP.Level(input[i]/32768f,ramp);
                                             float magnitude=Math.Abs(sample);if(magnitude>peak)peak=magnitude;
                                         }
+                                        if(hasInput)Interlocked.Add(ref rawSignalFrames,count);
                                         if(peak>.0001f)Interlocked.Add(ref signalFrames,count);
                                     }
                                     Buffer.BlockCopy(lut,0,bytes,0,samples*4);

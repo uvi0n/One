@@ -93,6 +93,8 @@ public partial class MainWindow
         new("clipboard", L.T("Буфер обмена"), L.T("Последнее скопированное — клик копирует снова"), WidgetSize.Medium, GTools, ""),
         new("actions", L.T("Быстрые действия"), L.T("Скриншот, запись, текст с экрана, пипетка"), WidgetSize.Small, GTools, ""),
 
+        new("tg-ws-proxy", "TG WS Proxy", TgWidgetDescription(), WidgetSize.Small, GPc, "\uE968", false),
+        new("zapret", "Zapret", ZWidgetDescription(), WidgetSize.Small, GPc, "", false),
         new("system", L.T("Система"), L.T("Процессор, видеокарта и память кольцами"), WidgetSize.Medium, GPc, ""),
         new("top", L.T("Процессы"), L.T("Кто занимает больше всего памяти"), WidgetSize.Medium, GPc, ""),
         new("cpu", L.T("Процессор"), L.T("Загрузка процессора"), WidgetSize.Small, GPc, ""),
@@ -1126,6 +1128,8 @@ public partial class MainWindow
         "focus" => FocusWidget(body, wash),
         "actions" => ActionsWidget(body),
         "system" => SystemWidget(body),
+        "tg-ws-proxy" => TgWsProxyWidget(body),
+        "zapret" => ZapretWidget(body),
         "net" => NetWidget(body),
         "calc" => CalcWidget(body),
         "stopwatch" => StopwatchWidget(body),

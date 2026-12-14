@@ -2,6 +2,13 @@
 
 All notable changes to Atoll (formerly "Dynamic Island for Windows"). Русская версия каждого пункта — ниже английской.
 
+## One 2.4.6 — 2026-12-14
+
+- **Blink**: папки и файлы можно объединять в одной ссылке. Подборки с папками скачиваются одним ZIP64; одиночные файлы отдаются напрямую. Для подготовки ZIP требуется свободное место.
+- **Mix**: One не переносит приложение на запасной выход без сигнала. При выходе возвращаются маршруты, которые изменил Mix, а при запуске применяются сохранённые настройки. Общий вывод Windows не меняется.
+- **Zapret и TG WS Proxy**: отдельные карточки с кнопками питания и виджеты. Утилиты устанавливаются отдельно. Проверка обновлений использует официальные релизы Flowseal; настройка TG WS Proxy открывается в его штатном окне.
+- Публичная сборка сохраняет Mix и Blink и не включает Sync, Link, Preset, Space и Slot.
+
 ## 2.4.0 — 2026-12-08
 
 The Atelier — change any part of the island right on it — and everyday helpers: the layout fixed as you type, morning and evening cards, speakers or headphones in one click, a sleep timer.
