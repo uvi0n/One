@@ -18,11 +18,37 @@ public sealed class MusicRecordView : Grid
     private const double Design = 96;
     private static readonly Duration Swap = TimeSpan.FromMilliseconds(250);
 
-    private readonly Border _disc;
+    private readonly Border _disc, _cover;
     private readonly RotateTransform _spin = new();
     private readonly Ring _ring = new();
     private readonly (TextBlock Glyph, ScaleTransform Scale, RotateTransform Turn) _play, _pause;
-    private bool _playing, _spinning;
+    private bool _playing, _spinning, _showRecord;
+    private double _progress;
+
+    /// <summary>False by default: a stationary, rounded-square album cover.</summary>
+    public bool ShowRecord
+    {
+        get => _showRecord;
+        set
+        {
+            if (_showRecord == value) return;
+            _showRecord = value;
+            ApplyStyle();
+        }
+    }
+
+    private void ApplyStyle()
+    {
+        _cover.Visibility = ShowRecord ? Visibility.Collapsed : Visibility.Visible;
+        _disc.Visibility = _ring.Visibility = ShowRecord ? Visibility.Visible : Visibility.Collapsed;
+        Cursor = ShowRecord ? null : Cursors.Hand;
+        _center.IsHitTestVisible = ShowRecord;
+        UpdateOverlay();
+        if (ShowRecord) _ring.MoveTo(_progress);
+        Spin();
+    }
+
+    private void UpdateOverlay() => _center.Opacity = ShowRecord || IsMouseOver || IsKeyboardFocusWithin ? 1 : 0;
 
     /// <summary>Tests: how far the record has turned, in degrees.</summary>
     public double Angle => _spin.Angle;
@@ -55,6 +81,16 @@ public sealed class MusicRecordView : Grid
         _disc.Clip = new EllipseGeometry(new Point(Design * 0.4, Design * 0.4), Design * 0.4, Design * 0.4);
         face.Children.Add(_disc);
 
+        _cover = new Border
+        {
+            Width = Design, Height = Design, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(18)
+        };
+        if (Application.Current?.TryFindResource("TileRadius") is CornerRadius)
+            _cover.SetResourceReference(Border.CornerRadiusProperty, "TileRadius");
+        _cover.SetResourceReference(Border.BorderBrushProperty, "TileStroke");
+        face.Children.Add(_cover);
+
         // the hole is the button: 24 % of the size, with a soft shadow
         _play = Glyph("", fromTurn: -45);
         _pause = Glyph("", fromTurn: 45);
@@ -74,7 +110,24 @@ public sealed class MusicRecordView : Grid
         Show(_pause, false, instant: true);
         Show(_play, true, instant: true);
         SetCover(null);
+        Focusable = true;
+        MouseEnter += (_, _) => UpdateOverlay();
+        MouseLeave += (_, _) => UpdateOverlay();
+        IsKeyboardFocusWithinChanged += (_, _) => UpdateOverlay();
+        MouseLeftButtonUp += (_, e) =>
+        {
+            if (ShowRecord) return;
+            e.Handled = true;
+            Toggled?.Invoke();
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Space or Key.Enter) || e.IsRepeat) return;
+            e.Handled = true;
+            Toggled?.Invoke();
+        };
         IsVisibleChanged += (_, _) => Spin();
+        ApplyStyle();
     }
 
     private (TextBlock, ScaleTransform, RotateTransform) Glyph(string text, double fromTurn)
@@ -94,13 +147,17 @@ public sealed class MusicRecordView : Grid
     /// <summary>The song's cover, or null: a soft accent-coloured record.</summary>
     public void SetCover(ImageSource? art)
     {
-        if (art != null) { _disc.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill }; return; }
+        if (art != null) { _disc.Background = _cover.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill }; return; }
         var accent = (TryFindResource("Accent") as SolidColorBrush)?.Color ?? Color.FromRgb(0x30, 0xD1, 0x58);
-        _disc.Background = new LinearGradientBrush(Color.FromArgb(0x66, accent.R, accent.G, accent.B), Color.FromArgb(0x1A, accent.R, accent.G, accent.B), 45);
+        _disc.Background = _cover.Background = new LinearGradientBrush(Color.FromArgb(0x66, accent.R, accent.G, accent.B), Color.FromArgb(0x1A, accent.R, accent.G, accent.B), 45);
     }
 
     /// <summary>How far the song is, 0…1: the ring follows in a quarter of a second.</summary>
-    public void SetProgress(double progress) => _ring.MoveTo(Math.Clamp(progress, 0, 1));
+    public void SetProgress(double progress)
+    {
+        _progress = Math.Clamp(progress, 0, 1);
+        if (ShowRecord) _ring.MoveTo(_progress);
+    }
 
     public void SetPlaying(bool playing)
     {
@@ -108,7 +165,7 @@ public sealed class MusicRecordView : Grid
         _playing = playing;
         // one glyph leaves before the other comes (the original's mode="wait"): pause turns in from 45°, play from -45°
         var (gone, comes) = playing ? (_play, _pause) : (_pause, _play);
-        if (Motion.Reduced) { Show(gone, false, instant: true); Show(comes, true, instant: true); }
+        if (Motion.Reduced || !ShowRecord) { Show(gone, false, instant: true); Show(comes, true, instant: true); }
         else Show(gone, false, instant: false, then: () => { if (_playing == playing) Show(comes, true, instant: false); });
         Spin();
     }
@@ -144,7 +201,7 @@ public sealed class MusicRecordView : Grid
     /// </summary>
     private void Spin()
     {
-        bool want = _playing && IsVisible && !Motion.Reduced;
+        bool want = ShowRecord && _playing && IsVisible && !Motion.Reduced;
         if (want == _spinning) return;
         _spinning = want;
         double now = _spin.Angle % 360;

@@ -14,10 +14,10 @@ namespace DynamicIsland.Services;
 public static class MusicPlayers
 {
     /// <summary>A source in the Music tab; a site has an address and a search address ({0} = the escaped query) and the page of the user's playlists.</summary>
-    public sealed record Player(string Id, string Name, string Home = "", string Search = "", string Playlists = "")
+    public sealed record Player(string Id, string Name, string Home = "", string Search = "", string Playlists = "", string? ChipLabel = null)
     {
         public bool IsSite => Home.Length > 0;
-        public override string ToString() => L.T(Name);
+        public override string ToString() => ChipLabel ?? L.T(Name);
     }
 
     public static readonly Player[] All =
@@ -26,7 +26,7 @@ public static class MusicPlayers
         new("youtube", "YouTube", "https://www.youtube.com/", "https://www.youtube.com/results?search_query={0}", "https://www.youtube.com/feed/playlists"),
         new("spotify", "Spotify", "https://open.spotify.com/", "https://open.spotify.com/search/{0}", "https://open.spotify.com/collection/playlists"),
         new("soundcloud", "SoundCloud", "https://soundcloud.com/", "https://soundcloud.com/search?q={0}", "https://soundcloud.com/you/sets"),
-        new("deezer", "Deezer", "https://www.deezer.com/", "https://www.deezer.com/search/{0}", "https://www.deezer.com/profile/me/playlists"),
+        new("yandex", "Яндекс Музыка", "https://music.yandex.ru/", "https://music.yandex.ru/search?text={0}", "https://music.yandex.ru/collection", ChipLabel: "Я. Музыка"),
         new("apple", "Apple Music", "https://music.apple.com/", "https://music.apple.com/search?term={0}", "https://music.apple.com/library/all-playlists"),
         new("radio", "Радио"),
         new("files", "Свои файлы"),
@@ -35,12 +35,17 @@ public static class MusicPlayers
     /// <summary>Pop-ups that stay in One: the services and their sign-in pages.</summary>
     public static readonly string[] Hosts =
     [
-        "youtube.com", "spotify.com", "soundcloud.com", "deezer.com", "music.apple.com",
+        "youtube.com", "spotify.com", "soundcloud.com", "music.yandex.ru", "music.apple.com",
         "accounts.google.com", "appleid.apple.com", "idmsa.apple.com", "www.facebook.com",
+        "passport.yandex.ru", "id.yandex.ru", "passport.yandex.com",
     ];
 
-    /// <summary>The source with this id; the first one when it is unknown.</summary>
-    public static Player ById(string id) => All.FirstOrDefault(p => p.Id == id) ?? All[0];
+    /// <summary>The saved source; the former Deezer slot now selects Yandex Music.</summary>
+    public static Player ById(string id)
+    {
+        if (id == "deezer") id = "yandex";
+        return All.FirstOrDefault(p => p.Id == id) ?? All[0];
+    }
 
     /// <summary>The folders inside the music folder that hold music: its playlists.</summary>
     public static List<string> FindFolders(string folder) =>

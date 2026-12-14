@@ -23,9 +23,24 @@ public partial class MainWindow
     private bool _eqRunning;
     private bool _volumeUpdating;
 
+    private void TrackCoverStyle_Loaded(object sender, RoutedEventArgs e)
+        => TrackCoverStyle.SelectedIndex = _settings.MusicCoverAsRecord ? 1 : 0;
+
+    private void TrackCoverStyle_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox { IsLoaded: true, SelectedIndex: 0 or 1 } choice) return;
+        bool record = choice.SelectedIndex == 1;
+        if (_settings.MusicCoverAsRecord == record) return;
+        _settings.MusicCoverAsRecord = record;
+        ArtRecord.ShowRecord = record;
+        TickWidgets();
+        _settings.Save();
+    }
+
     private async Task InitMediaAsync()
     {
         _media.Changed += () => Dispatcher.BeginInvoke(UpdateMediaUi);
+        ArtRecord.ShowRecord = _settings.MusicCoverAsRecord;
         ArtRecord.Toggled += () => _ = _media.TogglePlayPause();
         TrackSource.Cursor = Cursors.Hand;
         TrackSource.ToolTip = L.T("Выбрать плеер");

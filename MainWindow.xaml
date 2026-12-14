@@ -1130,6 +1130,18 @@
                   <StackPanel Tag="Внешний вид|&#xE790;">
                 <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
                   <StackPanel>
+                    <TextBlock Text="Обложка трека" FontSize="13" FontWeight="SemiBold"/>
+                    <TextBlock Text="В плеере и музыкальном виджете One" Style="{StaticResource Muted}" Margin="0,3,0,8"/>
+                    <ComboBox x:Name="TrackCoverStyle" MinHeight="30" HorizontalAlignment="Left" MinWidth="205"
+                              AutomationProperties.Name="Обложка трека" Loaded="TrackCoverStyle_Loaded"
+                              SelectionChanged="TrackCoverStyle_SelectionChanged">
+                      <ComboBoxItem Content="Скруглённая обложка"/>
+                      <ComboBoxItem Content="Вращающийся диск"/>
+                    </ComboBox>
+                  </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Tile}" Margin="0,0,0,10">
+                  <StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Text="ТЕМЫ"/>
                     <WrapPanel x:Name="ThemeGallery" Margin="0,10,0,0"/>
                     <WrapPanel Margin="0,2,0,0">

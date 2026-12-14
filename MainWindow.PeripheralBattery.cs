@@ -111,9 +111,9 @@ public partial class MainWindow
     {
         if (App.TestRun || Settings.ReadOnly || !OneWirelessBattery.Available) return;
         PeripheralExtendedControls.Visibility = Visibility.Visible;
-        PeripheralExtendedOpen.Content = D("Проверить другие устройства…","Check other devices…");
-        PeripheralExtendedDescription.Text = D("Wireless Battery входит в комплект One (GPLv3). Проверка опрашивает подключённые устройства один раз; у некоторых моделей возможна краткая пауза. Программа не запускается в фоне.",
-            "Wireless Battery is included with One (GPLv3). This scans connected devices once and may briefly interrupt some models. It does not run in the background.");
+        PeripheralExtendedOpen.Content = D("Найти больше устройств…","Find more devices…");
+        PeripheralExtendedDescription.Text = D("BatteryHub уже входит в One. Проверка один раз опросит подключённые мыши, наушники, клавиатуры и геймпады. Некоторые устройства могут ненадолго прервать работу. В фоне проверка не запускается.",
+            "BatteryHub is included with One. This checks connected mice, headsets, keyboards and controllers once. Some devices may respond with a brief interruption. It does not run in the background.");
         PeripheralExtendedRun.Content = D("Проверить один раз", "Check once");
         PeripheralExtendedCancel.Content = D("Отмена", "Cancel");
         PeripheralExtendedOpen.Click += (_, _) => { PeripheralExtendedConsent.Visibility = Visibility.Visible; Remeasure(); };
@@ -129,12 +129,23 @@ public partial class MainWindow
             {
                 var readings = await Task.Run(() => OneWirelessBattery.ReadAsync(timeout.Token));
                 PeripheralExtendedReadings.Children.Clear();
-                PeripheralExtendedReadings.Children.Add(BatteryExtraText(D("Wireless Battery · последний ручной замер","Wireless Battery · latest manual check")));
+                PeripheralExtendedReadings.Children.Add(BatteryExtraText(D("Заряд по дополнительной проверке","Additional battery readings")));
                 if (readings.Count == 0) PeripheralExtendedReadings.Children.Add(BatteryExtraText(D("Устройства не ответили.","No devices replied.")));
                 foreach (var item in readings)
                 {
-                    string level = (item.Millivolts.HasValue ? "≈" : "") + item.Percent.ToString() + "%";
-                    if (item.Charging) level += D(" · заряжается"," · charging");
+                    string level = item.Percent is { } percent
+                        ? (item.Millivolts.HasValue ? "≈" : "") + percent + "%"
+                        : item.Level switch
+                        {
+                            "critical" => D("критический", "critical"),
+                            "low" => D("низкий", "low"),
+                            "medium" => D("средний", "medium"),
+                            "high" => D("высокий", "high"),
+                            "full" => D("полный", "full"),
+                            _ => "—"
+                        };
+                    if (item.Asleep) level += D(" · спит", " · asleep");
+                    else if (item.Charging) level += D(" · заряжается", " · charging");
                     PeripheralExtendedReadings.Children.Add(BatteryExtraText($"{item.Name} · {level}"));
                 }
             }

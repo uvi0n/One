@@ -222,6 +222,7 @@ public partial class MainWindow
             var m = _playerMedia;
             title.Text = m?.Title is { Length: > 0 } t ? t : L.T("Ничего не играет");
             artist.Text = m?.Artist ?? "";
+            if (record != null) record.ShowRecord = _settings.MusicCoverAsRecord;
             record?.SetPlaying(m?.IsPlaying == true);
             bars?.SetPlaying(m?.IsPlaying == true);
             playIcon.Text = m?.IsPlaying == true ? "" : "";
@@ -276,7 +277,7 @@ public partial class MainWindow
     {
         var r = new Views.MusicRecordView
         {
-            Width = side, Height = side,
+            Width = side, Height = side, ShowRecord = _settings.MusicCoverAsRecord,
             CenterBrush = new SolidColorBrush(Color.FromArgb(0xE6, 0x1A, 0x1A, 0x20)),
             GlyphBrush = Brushes.White,
             TrackBrush = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF)),

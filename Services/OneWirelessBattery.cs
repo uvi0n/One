@@ -1,18 +1,17 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
+using System.Text.Json;
 
 namespace DynamicIsland.Services;
 
-/// <summary>Adapter for the separately shipped, unmodified GPL Wireless Battery 1.0.0 CLI.</summary>
-internal static partial class OneWirelessBattery
+/// <summary>Adapter for the bundled, separately licensed BatteryHub 1.1.4 CLI.</summary>
+internal static class OneWirelessBattery
 {
-    internal const int MaxOutputBytes = 32 * 1024;
-    internal const string RelativeDirectory = "WirelessBattery";
-    private const string BatterySha256 = "D0744EDA0D075CD7355AFEBECFA295619FE32F5127AFFEFAB44D625BE51A18AC";
+    internal const int MaxOutputBytes = 64 * 1024;
+    internal const string RelativeDirectory = "BatteryHub";
+    private const string BatterySha256 = "78F0855B222BFC0732F78D28D1CEFC9A8FBB9BF7EFCBDF3BE52558A00F7000A2";
     private const string HeadsetSha256 = "E371DA043710DDB8FC70AF77F2CCAD1CD03F8C6F49BA423E08764AD7A94A3C40";
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly SemaphoreSlim ScanGate = new(1, 1);
@@ -22,12 +21,12 @@ internal static partial class OneWirelessBattery
         get
         {
             var directory = Path.Combine(AppContext.BaseDirectory, RelativeDirectory);
-            return File.Exists(Path.Combine(directory, "WirelessBattery.exe")) &&
+            return File.Exists(Path.Combine(directory, "BatteryHub.exe")) &&
                    File.Exists(Path.Combine(directory, "headsetcontrol.exe"));
         }
     }
 
-    internal sealed record Reading(string Name, string Method, int Percent, bool Charging, int? Millivolts, string Key);
+    internal sealed record Reading(string Name, string Method, int? Percent, bool Charging, int? Millivolts, string Key, string? Level, bool Asleep);
 
     internal static async Task<IReadOnlyList<Reading>> ReadAsync(CancellationToken cancellationToken = default)
     {
@@ -35,7 +34,7 @@ internal static partial class OneWirelessBattery
         try
         {
             var directory = Path.Combine(AppContext.BaseDirectory, RelativeDirectory);
-            var app = Path.Combine(directory, "WirelessBattery.exe");
+            var app = Path.Combine(directory, "BatteryHub.exe");
             var headset = Path.Combine(directory, "headsetcontrol.exe");
             // Require both pinned files because upstream otherwise searches the system for headsetcontrol.exe.
             if (!Directory.Exists(directory) || IsReparsePoint(directory) ||
@@ -45,7 +44,7 @@ internal static partial class OneWirelessBattery
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = directory
             };
-            start.ArgumentList.Add("--list");
+            start.ArgumentList.Add("--json");
             start.Environment["PATH"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -102,32 +101,45 @@ internal static partial class OneWirelessBattery
         throw new IOException("Wireless Battery output exceeds its limit.");
     }
 
-    [GeneratedRegex(@"^(?<name>[^\p{C}]{1,160}?)  \[(?<method>[^\[\]\p{C}]{1,64})\]  (?<percent>[0-9]{1,3})%(?<charging>, charging)?(?:, (?<mv>[0-9]{1,5}) mV)?   \((?<key>[^\p{C}]{1,512})\)$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
-    private static partial Regex ReadingLine();
-
     internal static IReadOnlyList<Reading> Parse(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length > MaxOutputBytes) return [];
-        string output;
-        try { output = StrictUtf8.GetString(bytes); }
-        catch (DecoderFallbackException) { return []; }
-        var result = new List<Reading>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var raw in output.Split('\n'))
+        try
         {
-            var line = raw.TrimEnd('\r');
-            if (line.Length > 800) continue;
-            var match = ReadingLine().Match(line);
-            if (!match.Success) continue;  // coarse, asleep, off and unknown are not percentages
-            if (!int.TryParse(match.Groups["percent"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var pct) || pct > 100) continue;
-            var name = match.Groups["name"].Value.Trim();
-            var method = match.Groups["method"].Value.Trim();
-            var key = match.Groups["key"].Value;
-            if (name.Length == 0 || method.Length == 0 || !seen.Add(key)) continue;
-            int? mv = int.TryParse(match.Groups["mv"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
-            result.Add(new(name, method, pct, match.Groups["charging"].Success, mv, key));
-            if (result.Count >= 64) break;
+            using var document = JsonDocument.Parse(StrictUtf8.GetString(bytes), new JsonDocumentOptions { MaxDepth = 8 });
+            if (document.RootElement.ValueKind != JsonValueKind.Array) return [];
+            var result = new List<Reading>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in document.RootElement.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object || !True(row, "connected")) continue;
+                var name = Label(row, "name", 160);
+                var key = Label(row, "key", 512);
+                var method = Label(row, "via", 96) ?? "";
+                int? percent = Number(row, "percent") is >= 0 and <= 100 and var pct ? pct : null;
+                string? level = Label(row, "level", 24)?.ToLowerInvariant();
+                if (level is not ("critical" or "low" or "medium" or "high" or "full")) level = null;
+                if (name == null || key == null || (percent == null && level == null) || !seen.Add(key)) continue;
+                int? mv = Number(row, "millivolts") is > 0 and <= 25_000 and var value ? value : null;
+                result.Add(new(name, method, percent, True(row, "charging"), mv, key, level, True(row, "asleep")));
+                if (result.Count >= 64) break;
+            }
+            return result;
         }
-        return result;
+        catch (Exception ex) when (ex is JsonException or DecoderFallbackException or InvalidOperationException) { return []; }
+    }
+
+    private static bool True(JsonElement row, string property) =>
+        row.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private static int? Number(JsonElement row, string property) =>
+        row.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt32(out int number) ? number : null;
+
+    private static string? Label(JsonElement row, string property, int limit)
+    {
+        if (!row.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.String) return null;
+        var text = value.GetString()!.Trim();
+        return text.Length is > 0 && text.Length <= limit && !text.Any(char.IsControl) ? text : null;
     }
 }

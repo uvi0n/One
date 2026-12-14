@@ -88,6 +88,8 @@ public sealed class Settings
     public bool ZapretAboveControl { get; set; }
     public string ZapretProfile { get; set; } = "general.bat";
 
+    public bool MusicCoverAsRecord { get; set; }
+
     // weather
     public string City { get; set; } = "";
 
@@ -162,6 +164,13 @@ public sealed class Settings
     public bool NewYearFrostAlways { get; set; }
     /// <summary>A lighter snowfall: half the flakes, fewer frames (for a slower PC).</summary>
     public bool NewYearSnowfallLight { get; set; }
+    public bool NewYearWindowSnow { get; set; }
+    public bool NewYearSnowCursor { get; set; } = true;
+    public bool NewYearSnowPlow { get; set; }
+    public int NewYearSnowPlowSeconds { get; set; } = 60;
+    public string NewYearSnowPlowMode { get; set; } = "timer";
+    public int NewYearSnowPlowSpeed { get; set; } = 100;
+    public int NewYearSnowPlowThreshold { get; set; } = 20;
     public bool NewYearHats { get; set; } = true;
     public bool NewYearFireworks { get; set; } = true;
     public bool NewYearBells { get; set; }
@@ -524,6 +533,13 @@ public sealed class Settings
         NewYearSnow = true;
         NewYearSnowfall = false;
         NewYearSnowfallLight = false;
+        NewYearWindowSnow = false;
+        NewYearSnowCursor = true;
+        NewYearSnowPlow = false;
+        NewYearSnowPlowSeconds = 60;
+        NewYearSnowPlowMode = "timer";
+        NewYearSnowPlowSpeed = 100;
+        NewYearSnowPlowThreshold = 20;
         NewYearHats = true;
         Karaoke = true;
         PillRight = "weather";

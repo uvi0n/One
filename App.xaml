@@ -1184,7 +1184,7 @@
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
 
-    <!-- wide tile: filled colour chip + label on one line -->
+    <!-- wide tile: fixed icon and a label that may wrap within the tile -->
     <Style x:Key="WideAction" TargetType="Button">
       <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
       <Setter Property="Height" Value="58"/>
@@ -1198,13 +1198,18 @@
               <Grid.RenderTransform><ScaleTransform x:Name="S"/></Grid.RenderTransform>
               <Border Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileStroke}" BorderThickness="{DynamicResource TileBorder}" CornerRadius="{DynamicResource WideTileRadius}"/>
               <Border x:Name="Hover" Background="{DynamicResource Fg}" CornerRadius="{DynamicResource WideTileRadius}" Opacity="0"/>
-              <StackPanel Orientation="Horizontal" Margin="12,0" VerticalAlignment="Center">
-                <Border Width="34" Height="34" CornerRadius="17" Background="{TemplateBinding Background}">
+              <Grid Margin="12,0" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="34"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="34" Height="34" VerticalAlignment="Center" CornerRadius="17" Background="{TemplateBinding Background}">
                   <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="{StaticResource IconFont}"
                              FontSize="14" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
-                <ContentPresenter VerticalAlignment="Center" Margin="10,0,0,0" TextElement.FontSize="12.5"/>
-              </StackPanel>
+                <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12.5"
+                           Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap"/>
+              </Grid>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">

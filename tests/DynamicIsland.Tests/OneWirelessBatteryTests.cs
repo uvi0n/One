@@ -7,12 +7,13 @@ namespace DynamicIsland.Tests;
 public sealed class OneWirelessBatteryTests
 {
     [Fact]
-    public void ReadsOfficialUtf8RowsWithoutCollapsingDistinctDevices()
+    public void ReadsOfficialJsonWithoutCollapsingDistinctDevices()
     {
-        var records = OneWirelessBattery.Parse(Encoding.UTF8.GetBytes(
-            "Наушники PRO X  [HID++]  0%, charging, 3820 mV   (logitech:01)\r\n" +
-            "Наушники PRO X  [HID++]  100%   (logitech:02)\n" +
-            "Повтор  [HID++]  66%   (logitech:02)\n"));
+        var records = OneWirelessBattery.Parse(Encoding.UTF8.GetBytes("""
+            [{"key":"logitech:01","name":"Наушники PRO X","via":"HID++","percent":0,"connected":true,"charging":true,"asleep":false,"millivolts":3820},
+             {"key":"logitech:02","name":"Наушники PRO X","via":"HID++","percent":100,"connected":true,"charging":false,"millivolts":0},
+             {"key":"logitech:02","name":"Повтор","via":"HID++","percent":66,"connected":true}]
+            """));
         Assert.Equal(2, records.Count);
         Assert.Equal("Наушники PRO X", records[0].Name);
         Assert.True(records[0].Charging);
@@ -20,18 +21,34 @@ public sealed class OneWirelessBatteryTests
         Assert.Equal(3820, records[0].Millivolts);
         Assert.Equal(100, records[1].Percent);
         Assert.False(records[1].Charging);
+        Assert.Null(records[1].Millivolts);
+    }
+
+    [Fact]
+    public void KeepsCoarseAndSleepingReadingsWithoutInventingPercentages()
+    {
+        var records = OneWirelessBattery.Parse("""
+            [{"key":"xbox:0","name":"Xbox","via":"XInput","percent":-1,"level":"Medium","connected":true},
+             {"key":"mouse:1","name":"Mouse","percent":61,"connected":true,"asleep":true},
+             {"key":"mouse:2","name":"Offline","percent":25,"connected":false},
+             {"key":"mouse:3","name":"Unknown","percent":-1,"level":"unknown","connected":true},
+             {"key":"mouse:4","name":"Out of range","percent":101,"connected":true},
+             {"key":"mouse:5","name":"Missing connection","percent":10}]
+            """u8);
+        Assert.Equal(2, records.Count);
+        Assert.Null(records[0].Percent);
+        Assert.Equal("medium", records[0].Level);
+        Assert.Equal(61, records[1].Percent);
+        Assert.True(records[1].Asleep);
     }
 
     [Theory]
-    [InlineData("No devices with battery info found.")]
-    [InlineData("Xbox  [XInput]  Medium   (xb:0)")]
-    [InlineData("Mouse  [HID]  asleep   (mouse:0)")]
-    [InlineData("Mouse  [HID]  off / not connected   (mouse:0)")]
-    [InlineData("Mouse  [HID]  unknown   (mouse:0)")]
-    [InlineData("Mouse  [HID]  101%   (mouse:0)")]
-    [InlineData("Mouse  [HID]  10%")]
-    public void DoesNotInventPercentages(string line) =>
-        Assert.Empty(OneWirelessBattery.Parse(Encoding.UTF8.GetBytes(line)));
+    [InlineData("")]
+    [InlineData("{\"devices\":[]}")]
+    [InlineData("[{\"connected\":true")]
+    [InlineData("[{\"name\":9,\"key\":\"x\",\"percent\":10,\"connected\":true}]")]
+    public void RejectsNonDeviceOrMalformedJson(string json) =>
+        Assert.Empty(OneWirelessBattery.Parse(Encoding.UTF8.GetBytes(json)));
 
     [Fact]
     public void RejectsOversizedAndInvalidUtf8()
@@ -39,6 +56,7 @@ public sealed class OneWirelessBatteryTests
         Assert.Empty(OneWirelessBattery.Parse(new byte[OneWirelessBattery.MaxOutputBytes + 1]));
         Assert.Empty(OneWirelessBattery.Parse(new byte[] { 0xFF }));
     }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(null, true)]

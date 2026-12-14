@@ -1,6 +1,7 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using DynamicIsland.Services;
+using DynamicIsland.Views;
 
 namespace DynamicIsland;
 
@@ -67,6 +68,7 @@ public partial class MainWindow
         SnowLayer.Snow = SnowOn && !SnowfallReaches;
         if (!SnowOn) SnowLayer.Clear();
         SnowLayer.Visibility = _newYearOn && (_settings.NewYearSnow || _settings.NewYearFrost) ? Visibility.Visible : Visibility.Collapsed;
+        if (!WindowSnowOn) CloseWindowSnow();
         if (!SnowfallOn) CloseSnowfall();
         else if (_snowfall != null) _snowfall.Density = _settings.NewYearSnowfallLight ? 0.5 : 1;
         if (IsLoaded && Math.Abs(Island.Margin.Top - IslandTopMargin) > 0.1) ApplyDock(animate: false);   // room above for the drift
@@ -77,7 +79,7 @@ public partial class MainWindow
         }
         _snowLast = DateTime.UtcNow;
         // the timer moves the island's snow AND the snowfall on the desktop: on while either is (beta 1: the snowfall froze with the island's snow and frost off)
-        if (SnowLayer.Visibility == Visibility.Visible || SnowfallOn) _snowTimer.Start(); else _snowTimer.Stop();
+        if (SnowLayer.Visibility == Visibility.Visible || SnowfallOn || WindowSnowOn) _snowTimer.Start(); else _snowTimer.Stop();
     }
 
     /// <summary>
@@ -92,11 +94,13 @@ public partial class MainWindow
         _snowLast = now;
         bool seen = !_hidden && !_fullscreenHidden && !_fullscreenFront && !_gameMode && IsVisible && _hwnd != IntPtr.Zero;
         if (++_snowLook % 15 == 0 || _snowLook == 1) LookAtDesktop();
-        if (SnowfallOn && seen && _desktopSeen) ShowSnowfall(); else _snowfall?.Hide();
+        bool canShowWindowSnow = !_hidden && !_gameMode && !_shutDown && _hwnd != IntPtr.Zero;
+        bool windowSnow = StepWindowSnow(canShowWindowSnow, dt);
+        if (!windowSnow && SnowfallOn && seen && _desktopSeen) ShowSnowfall(); else _snowfall?.Hide();
         // "Snow settles on the island" works by itself: when the snowfall is off, hidden behind a maximized window or a
         // window is above the island, the island's own flakes fall (it used to wait for the snowfall's)
         SnowLayer.Snow = SnowOn && !SnowfallReaches;
-        _snowTimer.Interval = TimeSpan.FromMilliseconds(_snowfall is { IsVisible: true } fall0 ? fall0.FrameMs : 66);
+        _snowTimer.Interval = TimeSpan.FromMilliseconds(windowSnow && canShowWindowSnow ? (Environment.TickCount64 < _snowQualityUntil ? 50 : 33) : _snowfall is { IsVisible: true } fall0 ? fall0.FrameMs : 66);
         if (!seen) { ShowIslandFlakes(false); return; }
         ShapeSnow();
         SnowLayer.Warmed = Island.IsMouseOver;
@@ -307,6 +311,11 @@ public partial class MainWindow
         early.Click += (_, _) => NewYearEarly();
         var fallHint = SettingsHint("");
         fallHint.Margin = new Thickness(92, -4, 0, 8);
+        var windowHint = SettingsHint(L.T("Встряхните окно, чтобы сбросить снег. Чтобы сгрести его, просто проведите курсором по сугробу."));
+        var snowTools = new StackPanel();
+        var plowTools = new StackPanel();
+        var timedPlow = new StackPanel();
+        var piledPlow = new StackPanel();
         var frostHint = SettingsHint("");
         frostHint.Margin = new Thickness(92, -4, 0, 8);
         void Refresh()
@@ -316,7 +325,14 @@ public partial class MainWindow
             details.IsEnabled = on;
             details.Opacity = on ? 1 : 0.45;
             fallHint.Text = !_settings.NewYearSnowfall ? "" : Lite ? L.T("В облегчённой графике снегопада нет")
-                          : L.T("Падает на обои, за окнами программ; не мешает кликам");
+                          : !_settings.NewYearWindowSnow ? L.T("Падает на обои, за окнами программ; не мешает кликам") : "";
+            snowTools.Visibility = _settings.NewYearWindowSnow && !Lite ? Visibility.Visible : Visibility.Collapsed;
+            plowTools.Visibility = _settings.NewYearSnowPlow ? Visibility.Visible : Visibility.Collapsed;
+            var plowMode = WindowSnowField.CleanMode(_settings.NewYearSnowPlowMode);
+            timedPlow.Visibility = plowMode == "timer" ? Visibility.Visible : Visibility.Collapsed;
+            piledPlow.Visibility = plowMode == "accumulation" ? Visibility.Visible : Visibility.Collapsed;
+            windowHint.Visibility = _settings.NewYearSnowCursor ? Visibility.Visible : Visibility.Collapsed;
+            if (_settings.NewYearWindowSnow && Lite) fallHint.Text = L.T("В облегчённой графике снегопада нет");
             fallHint.Visibility = fallHint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             frostHint.Text = FrostNow();
             frostHint.Visibility = frostHint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -336,6 +352,39 @@ public partial class MainWindow
         var bells = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Послушать"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(8, 4, 0, 0) };
         bells.Click += (_, _) => Jingle.Play(0.3f);
 
+        snowTools.Children.Add(windowHint);
+        snowTools.Children.Add(Toggle(L.T("Сгребать снег курсором"), () => _settings.NewYearSnowCursor, v => _settings.NewYearSnowCursor = v));
+        snowTools.Children.Add(Toggle(L.T("Снегоуборщик"), () => _settings.NewYearSnowPlow, v => _settings.NewYearSnowPlow = v));
+        plowTools.Children.Add(Choice(L.T("Запуск"), "WindowSnowPlowMode",
+            [("timer", L.T("По времени")), ("accumulation", L.T("По сугробу")), ("manual", L.T("Вручную"))],
+            () => WindowSnowField.CleanMode(_settings.NewYearSnowPlowMode), v => _settings.NewYearSnowPlowMode = v));
+        plowTools.Children.Add(Choice(L.T("Скорость трактора"), "WindowSnowPlowSpeed",
+            [("50", "0.5×"), ("75", "0.75×"), ("100", "1×"), ("150", "1.5×"), ("200", "2×")],
+            () => WindowSnowField.CleanSpeed(_settings.NewYearSnowPlowSpeed).ToString(),
+            v => _settings.NewYearSnowPlowSpeed = int.Parse(v, System.Globalization.CultureInfo.InvariantCulture)));
+        piledPlow.Children.Add(Choice(L.T("Сколько снега ждать"), "WindowSnowPlowThreshold",
+            [("10", L.T("Мало")), ("20", L.T("Средне")), ("35", L.T("Много"))],
+            () => WindowSnowField.CleanThreshold(_settings.NewYearSnowPlowThreshold).ToString(),
+            v => _settings.NewYearSnowPlowThreshold = int.Parse(v, System.Globalization.CultureInfo.InvariantCulture)));
+        plowTools.Children.Add(piledPlow);
+        timedPlow.Children.Add(Choice(L.T("Интервал уборки"), "WindowSnowPlowInterval",
+            [("15", L.T("15 сек")), ("30", L.T("30 сек")), ("60", L.T("1 мин")), ("120", L.T("2 мин")), ("300", L.T("5 мин"))],
+            () => WindowSnowField.CleanInterval(_settings.NewYearSnowPlowSeconds).ToString(),
+            v => _settings.NewYearSnowPlowSeconds = int.Parse(v, System.Globalization.CultureInfo.InvariantCulture)));
+        plowTools.Children.Add(timedPlow);
+        var cleanNow = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Убрать сейчас"),
+            HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 5, 0, 8) };
+        cleanNow.Click += (_, _) => { foreach (var overlay in _windowSnow.Values) overlay.PlowNow(); };
+        plowTools.Children.Add(cleanNow);
+        snowTools.Children.Add(plowTools);
+        var sculpt = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Лепить снеговика / отменить"),
+            Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 5, 7, 5) };
+        sculpt.ToolTip = L.T("Нажмите, затем проведите по нижнему сугробу. Задержите курсор, чтобы поставить ком.");
+        sculpt.Click += (_, _) => ToggleSnowSculpt();
+        var clearSculpt = new Button { Style = (Style)FindResource("GhostPill"), Content = L.T("Убрать снеговиков"),
+            Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 5, 0, 5) };
+        clearSculpt.Click += (_, _) => ClearSnowSculptures();
+        snowTools.Children.Add(new WrapPanel { Children = { sculpt, clearSculpt } });
         foreach (var row in new UIElement[]
         {
             Choice(L.T("Гирлянда"), "IslandGarland",
@@ -345,6 +394,8 @@ public partial class MainWindow
                 () => !_settings.NewYearSnowfall ? "off" : _settings.NewYearSnowfallLight ? "light" : "on",
                 v => { _settings.NewYearSnowfall = v != "off"; _settings.NewYearSnowfallLight = v == "light"; }),
             fallHint,
+            Toggle(L.T("Снег на окнах и под ними"), () => _settings.NewYearWindowSnow, v => _settings.NewYearWindowSnow = v),
+            snowTools,
             Choice(L.T("Иней"), "NewYearFrost", [("off", L.T("Нет")), ("cold", L.T("В мороз")), ("always", L.T("Всегда"))],
                 () => !_settings.NewYearFrost ? "off" : _settings.NewYearFrostAlways ? "always" : "cold",
                 v => { _settings.NewYearFrost = v != "off"; _settings.NewYearFrostAlways = v == "always"; }),

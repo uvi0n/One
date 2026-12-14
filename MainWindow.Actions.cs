@@ -30,12 +30,12 @@ public partial class MainWindow
 
     public static readonly (string Id, string Glyph, string Label)[] AllActions =
     [
-        ("region", "", L.T("Область")),
-        ("full", "", L.T("Весь экран")),
-        ("ocr", "", L.T("Текст с экрана")),
+        ("region", "", L.T("Скриншот области")),
+        ("full", "", L.T("Скриншот экрана")),
+        ("ocr", "", L.T("Копировать текст")),
         ("qr", "", L.T("QR-код")),
         ("picker", "", L.T("Пипетка")),
-        ("cleantext", "", L.T("Чистый текст")),
+        ("cleantext", "", L.T("Очистить текст")),
         ("record", "", L.T("Запись экрана")),
         ("command", "", L.T("Команда")),
     ];
@@ -88,6 +88,14 @@ public partial class MainWindow
                 Content = rec ? L.T("Стоп") : label,
                 Width = WideActions.Contains(id) ? wideWidth : roundWidth,
                 Uid = id,
+                ToolTip = id switch
+                {
+                    "region" => L.T("Выделить область для скриншота"),
+                    "full" => L.T("Снять весь монитор под курсором"),
+                    "ocr" => L.T("Распознать и скопировать текст из выделенной области экрана"),
+                    "cleantext" => L.T("Убрать оформление и лишние пробелы из скопированного текста"),
+                    _ => null
+                },
             };
             if (WideActions.Contains(id)) b.Background = ChipBrush(id);
             else

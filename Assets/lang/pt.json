@@ -1,4 +1,11 @@
 {
+ "Скриншот экрана": "Captura de tela",
+ "Копировать текст": "Copiar texto",
+ "Очистить текст": "Limpar texto",
+ "Выделить область для скриншота": "Selecionar uma área para a captura",
+ "Снять весь монитор под курсором": "Capturar todo o monitor sob o cursor",
+ "Распознать и скопировать текст из выделенной области экрана": "Reconhecer e copiar texto da área selecionada",
+ "Убрать оформление и лишние пробелы из скопированного текста": "Remover formatação e espaços extras do texto copiado",
  "Поделиться через Blink": "Compartilhar com Blink",
  "Для Blink выбери обычные файлы, не более 128.": "Selecione até 128 arquivos locais comuns para o Blink.",
  "Область": "Região",

@@ -1539,6 +1539,8 @@ public partial class MainWindow : Window
                         await Task.Delay(1000);
                         return $"record turned {(rec.Angle - a0 + 360) % 360:0.0}° in 1 s, bars {(Math.Abs(bars.Level - l0) > 0.01 ? "moving" : "still")}";
                     }
+                    _settings.MusicCoverAsRecord = true;
+                    ArtRecord.ShowRecord = true;
                     Log.Write("musicrecord: island, playing: " + await Motion(ArtRecord, MusicBars));
                     Shot(MusicPage, "island-music-playing");
                     _demoMedia = _demoMedia! with { Position = _demoMedia.CurrentPosition, PositionUpdatedAt = DateTimeOffset.Now, IsPlaying = false };
@@ -3463,6 +3465,8 @@ public partial class MainWindow : Window
         Native.RemoveClipboardFormatListener(_hwnd);
         _sideToast?.Close();
         ShutdownChat();
+        _snowTimer.Stop();
+        CloseWindowSnow();
         ShutdownMusicPlayer();
         _settings.Save();
         MagCapture.MarkClean();   // a normal exit: Windows did not take us down inside the magnifier

@@ -31,6 +31,30 @@ public class MusicPlayersTests
             MusicPlayers.AddressFor(MusicPlayers.All.Single(p => p.Id == "spotify"), " AC/DC Кино "));
 
     [Fact]
+    public void YandexMusicReplacesDeezerInTheSameSlot()
+    {
+        var site = MusicPlayers.ById("yandex");
+        Assert.Same(site, MusicPlayers.All[4]);
+        Assert.Same(site, MusicPlayers.ById("deezer"));
+        Assert.DoesNotContain(MusicPlayers.All, p => p.Id == "deezer");
+        Assert.Equal("Я. Музыка", site.ToString());
+        Assert.Equal("Яндекс Музыка", site.Name);
+        Assert.Equal("https://music.yandex.ru/", site.Home);
+        Assert.Equal("https://music.yandex.ru/collection", site.Playlists);
+        Assert.Equal("https://music.yandex.ru/search?text=%D0%9A%D0%B8%D0%BD%D0%BE%20%26%20rock",
+            MusicPlayers.AddressFor(site, " Кино & rock "));
+    }
+
+    [Theory]
+    [InlineData("https://passport.yandex.ru/auth", true)]
+    [InlineData("https://id.yandex.ru/", true)]
+    [InlineData("https://passport.yandex.com/auth", true)]
+    [InlineData("https://passport.yandex.ru.example.org/auth", false)]
+    [InlineData("https://notpassport.yandex.ru/auth", false)]
+    public void YandexSignInStaysOnTheOfficialHosts(string url, bool accepted) =>
+        Assert.Equal(accepted, SafeShell.IsOnHost(url, MusicPlayers.Hosts));
+
+    [Fact]
     public void StationsWithoutHttpsAndSomaFmAreLeftOut()
     {
         var found = RadioDirectory.Parse("""
