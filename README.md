@@ -1,6 +1,6 @@
 <div align="center">
 
-[<img src="docs/brand/One-Cover.png" width="820" alt="One: островок для Windows, обложка ролика">](https://github.com/uvi0n/One/releases/download/v2.4.1/One.mp4)
+[<img src="docs/brand/One-Cover.png" width="820" alt="One: островок для Windows, обложка ролика">](https://github.com/uvi0n/One/releases/download/v2.4.1/One-Extended.mp4)
 
 # One
 
@@ -10,7 +10,7 @@
 
 [<img src="docs/brand/download-source.svg" width="200" alt="Скачать исходники One ZIP">](https://github.com/uvi0n/One/archive/refs/heads/main.zip)
 
-[Смотреть ролик · MP4, 34 с](https://github.com/uvi0n/One/releases/download/v2.4.1/One.mp4)
+**[Полный обзор · 1:14](https://github.com/uvi0n/One/releases/download/v2.4.1/One-Extended.mp4)** · [Короткий ролик · 34 с](https://github.com/uvi0n/One/releases/download/v2.4.1/One.mp4)
 
 [Telegram @uvi0n](https://t.me/uvi0n) · разработка, Twitch и личное
 
