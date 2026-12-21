@@ -1,0 +1,196 @@
+:root {
+  color-scheme: dark;
+  --paper: #0a111c;
+  --ink: #f4f9ff;
+  --hint: #b7c8db;
+  --ice: #8bdcfa;
+  --line: #2a394c;
+}
+
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  color: var(--ink);
+  background: radial-gradient(ellipse 66% 38rem at 78% 18rem, #123658 0%, transparent 85%), var(--paper);
+  font: 1.0625rem/1.6 "Segoe UI", system-ui, sans-serif;
+}
+.wrap { width: min(91%, 75rem); margin-inline: auto }
+.sr, .skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.skip:focus { position: absolute; top: 1rem; left: 1rem; z-index: 1; background: var(--paper); padding: .8rem }
+a { color: var(--ice); text-decoration-color: #537f9e; text-underline-offset: .24em }
+a:hover { color: white; text-decoration-color: currentColor }
+:focus-visible, .gallery input:focus-visible + label {
+  outline: 3px solid #ffd583;
+  outline-offset: 4px;
+}
+p { color: var(--hint); margin: 0 }
+h1, h2, h3 { margin: 0; line-height: 1.08; letter-spacing: -.045em }
+h1 { font-size: clamp(3rem, 5.95vw, 5rem); font-weight: 720 }
+h1 span { color: var(--ice) }
+h2 { font-size: clamp(2.1rem, 3.55vw, 3rem) }
+h3 { font-size: 1rem; letter-spacing: 0; margin-top: 2rem }
+img { display: block; max-width: 100%; height: auto }
+nav, .bar, .bar a, footer, .buttons, .buttons a, .videos { display: flex; align-items: center }
+nav, footer, .buttons, .videos { flex-wrap: wrap }
+.bar, footer { justify-content: space-between; gap: .5rem 1rem }
+.bar { padding-block: 1.1rem; border-bottom: 1px solid var(--line) }
+nav { gap: .2rem clamp(1.2rem, 3.4vw, 3rem) }
+nav a, .bar a { color: var(--ink); text-decoration: none; font-size: 1rem }
+nav a, .videos a, .changes, .intro > a, dd a { display: inline-flex; align-items: center; min-height: 2.75rem }
+.bar a:hover, nav a:hover { color: var(--ice); text-decoration: underline }
+.bar .brand { gap: .5rem; font-size: 1.7rem; font-weight: 700; letter-spacing: -.04em }
+.github { min-height: 2.75rem; gap: .5rem }
+.github span { font-size: 1.3rem; color: var(--ice) }
+
+.hero, .section {
+  display: grid;
+  grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
+  gap: 4%;
+  padding-block: clamp(4rem, 7vw, 6.5rem);
+}
+.hero { align-items: center }
+.lead { max-width: 27em; font-size: clamp(1.08rem, 1.5vw, 1.27rem); margin: 1.4rem 0 2rem; line-height: 1.55 }
+.buttons { gap: .75rem }
+.buttons a {
+  justify-content: center;
+  min-height: 3.4rem;
+  padding: .65rem 1.25rem;
+  gap: .55rem;
+  border-radius: .9rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.download { background: var(--ice); color: #0c2434 }
+.download:hover { background: #c1eeff; color: #0c2434 }
+.versions { color: var(--ink); border: 1px solid #617c98 }
+.versions:hover { background: #213953 }
+.fine, .changes { font-size: .925rem }
+.fine { margin-top: .9rem }
+
+/* The radio group also works offline and with keyboard arrow keys. */
+.gallery {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  position: relative;
+}
+.gallery label {
+  cursor: pointer;
+  border-radius: 2rem;
+  color: var(--hint);
+  font-size: 1rem;
+  padding: .65rem 1.2rem;
+  font-weight: 600;
+  text-align: center;
+}
+.gallery label:hover { color: white; text-decoration: underline }
+.gallery input:checked + label { background: #203d56; color: #c5f1ff; box-shadow: inset 0 0 0 1px #77bada }
+.gallery .fine { width: 100%; text-align: center; margin-top: .6rem }
+.stage {
+  order: -1;
+  width: 100%;
+  aspect-ratio: 1608 / 993;
+  display: grid;
+  place-items: center;
+  margin-bottom: .5rem;
+}
+.stage a { display: none; width: 100%; cursor: zoom-in; border-radius: 2rem }
+.stage img { width: 100% }
+#music:checked ~ .stage .music,
+#home:checked ~ .stage .home,
+#command:checked ~ .stage .command { display: block }
+
+.section, footer { border-top: 1px solid var(--line) }
+.intro { max-width: 24rem }
+.intro img { width: 100%; max-width: 21rem; margin: 1.8rem 0 0 -.8rem }
+.intro h2 + p { margin: 1.4rem 0 .6rem }
+.videos { column-gap: 1.1rem; font-size: .975rem }
+kbd, code {
+  font: .9em/1.8 Consolas, monospace;
+  color: var(--ink);
+  background: #152539;
+  padding: .1rem .35rem;
+  border-radius: .35rem;
+}
+kbd { border: 1px solid #526780 }
+details + details, dl div + div { border-top: 1px solid var(--line) }
+details[open] { padding-bottom: 1.3rem }
+summary {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  align-items: center;
+  list-style: none;
+  font-size: clamp(1.125rem, 1.6vw, 1.35rem);
+  line-height: 1.35;
+  padding-block: 1.2rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+summary::-webkit-details-marker { display: none }
+summary::after {
+  content: "";
+  width: .55rem;
+  height: .55rem;
+  flex: none;
+  border: solid var(--ice);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin: 0 .5rem .3rem;
+}
+details[open] summary::after { transform: rotate(225deg); margin-block: .3rem 0 }
+summary:hover { color: var(--ice) }
+details p { max-width: 55ch; margin-right: 1.4rem }
+details a { display: inline-block; margin-top: .8rem }
+dl { margin: 0 }
+dl div { display: grid; grid-template-columns: 9rem 1fr; align-items: baseline; padding-block: .65rem }
+dt { font-weight: 650 }
+dd { color: var(--hint); margin: 0 }
+footer { padding-block: 1.5rem 2rem }
+footer nav { column-gap: 1.3rem }
+footer a { color: var(--hint) }
+
+@media (max-width: 64rem) {
+  .buttons a { padding-inline: .85rem; font-size: 1rem }
+  dl div { grid-template-columns: 1fr }
+}
+@media (max-width: 54rem) {
+  body { background: radial-gradient(ellipse 100% 30rem at 75% 40rem, #123658, transparent), var(--paper) }
+  .wrap { width: min(90%, 40rem) }
+  .hero, .section { grid-template-columns: minmax(0, 1fr); padding-block: 3rem; gap: 2rem }
+  .hero { text-align: center }
+  h1 { font-size: clamp(2.5rem, 10.6vw, 4.5rem) }
+  .lead { margin: 1.2rem auto 1.6rem }
+  .buttons { justify-content: center }
+  .intro { max-width: none }
+  .intro img { margin-top: 1.25rem }
+  details p { margin-right: .25rem }
+}
+@media (max-width: 36rem) {
+  .bar { flex-wrap: wrap; padding-block: .5rem .25rem; row-gap: 0 }
+  .bar nav { order: 1; width: 100%; justify-content: space-between }
+  .gallery label { font-size: .91rem; padding: .7rem .65rem }
+  .buttons { gap: .5rem }
+  .hero { padding-block: 2rem; gap: 1rem }
+  .lead { font-size: 1rem }
+  .buttons a { min-height: 3rem }
+  .fine { font-size: .875rem }
+  footer nav { column-gap: 1rem }
+  footer a { font-size: .93rem }
+}
+@media (forced-colors: active) {
+  .gallery input:checked + label, .buttons a { border: 2px solid LinkText }
+  .gallery input:checked + label { text-decoration: underline }
+}

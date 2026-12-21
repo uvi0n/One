@@ -1,24 +1,23 @@
 <div align="center">
 
-[<img src="docs/brand/One-Cover.png" width="820" alt="One: островок для Windows, обложка ролика">](https://github.com/uvi0n/One/releases/download/v2.4.1/One-Extended.mp4)
+[<img src="docs/brand/One-Cover.png" width="820" alt="Скачать видеообзор One 2.4.1 в формате MP4">](https://github.com/uvi0n/One/releases/download/v2.4.1/One-Extended.mp4)
 
 # One
 
 **Музыка, быстрые действия и виджеты в одном островке наверху экрана.**
 
-[<img src="docs/brand/releases.svg" width="240" alt="Версии One на GitHub">](https://github.com/uvi0n/One/releases)
+[<img src="docs/brand/releases.svg" width="240" alt="Скачать One 2.4.7 для Windows x64, EXE">](https://github.com/uvi0n/One/releases/download/v2.4.7/One-2.4.7-setup.exe)
+[<img src="docs/brand/download-source.svg" width="200" alt="Скачать исходный код One из ветки main, ZIP">](https://github.com/uvi0n/One/archive/refs/heads/main.zip)
 
-[<img src="docs/brand/download-source.svg" width="200" alt="Скачать исходники One ZIP">](https://github.com/uvi0n/One/archive/refs/heads/main.zip)
+Windows 10 / 11 · x64 · [Что нового в 2.4.7](https://github.com/uvi0n/One/releases/tag/v2.4.7) · [Все версии](https://github.com/uvi0n/One/releases)
 
-**[Полный обзор · 1:14](https://github.com/uvi0n/One/releases/download/v2.4.1/One-Extended.mp4)** · [Короткий ролик · 34 с](https://github.com/uvi0n/One/releases/download/v2.4.1/One.mp4)
+Видео One 2.4.1 · [Полный обзор · 1:14](https://github.com/uvi0n/One/releases/download/v2.4.1/One-Extended.mp4) · [Короткий ролик · 34 с](https://github.com/uvi0n/One/releases/download/v2.4.1/One.mp4)
 
-[Telegram @uvi0n](https://t.me/uvi0n) · разработка, Twitch и личное
-
-Windows 10 / 11 · x64 · WPF / .NET 10 · [MIT](LICENSE)
+[Возможности](#что-такое-one) · [Скриншоты](#интерфейс-one) · [Первые шаги](#первые-шаги) · [Карта кода](#карта-кода) · [Сборка](#сборка-для-разработчиков)
 
 </div>
 
-> **Текущая версия исходников: One 2.4.7.** ZIP содержит исходники, а не установщик. Собранную локально копию для отладки можно запускать с флагом --one-preview: она использует отдельный профиль. Установщик для Windows доступен в [Releases](https://github.com/uvi0n/One/releases).
+> **Для установки** нужен только [One-2.4.7-setup.exe](https://github.com/uvi0n/One/releases/download/v2.4.7/One-2.4.7-setup.exe) (75,5 МБ, без цифровой подписи). В него уже входят Mix и Blink. ZIP содержит исходный код.
 
 ## Что такое One
 
@@ -50,24 +49,42 @@ One — компактная панель в стиле Dynamic Island для Wi
 ## Первые шаги
 
 1. Наведите курсор на остров, чтобы раскрыть панель.
-2. **Alt + Пробел** открывает строку команд, если сочетание не изменено.
+2. Нажмите <kbd>Alt</kbd> + <kbd>Пробел</kbd>, введите `таймер 25` и нажмите <kbd>Enter</kbd>. Запустится таймер на 25 минут. Сочетание для строки команд можно изменить.
 3. **Ctrl + Alt + I** возвращает скрытый остров.
 4. **Alt + клик** по части острова открывает её параметры в «Ателье».
 5. Для звука отдельных приложений откройте **Система → Громкость программ**.
 
+## Карта кода
+
+One написан на C# и WPF. Вход в приложение — [Program.cs](Program.cs). Разметка островка находится в [MainWindow.xaml](MainWindow.xaml), поведение разделено между файлами `MainWindow.*.cs`.
+
+| Задача | Интерфейс | Логика и данные |
+| --- | --- | --- |
+| Воспроизведение и текст песни | [Плеер](MainWindow.Media.cs) | [Медиасеансы Windows](Services/MediaService.cs) · [Строки и тайминги](Services/LyricsService.cs) |
+| Громкость приложений | [Микшер](MainWindow.Mixer.cs) | [Звук Windows](Services/AudioService.cs) · [Модуль Mix](modules/One.MixEngine) |
+| Скриншоты и распознавание текста | [Быстрые действия](MainWindow.Actions.cs) | [Захват экрана и OCR](Services/CaptureService.cs) |
+| Плитки и таймеры | [Виджеты](MainWindow.Widgets.cs) · [Строка команд](MainWindow.Command.cs) | [Таймер](Services/TimerService.cs) · [Календарь](Services/CalendarService.cs) |
+| Заряд периферии | [Карточка устройств](MainWindow.PeripheralBattery.cs) | [Разовая проверка](Services/OneWirelessBattery.cs) |
+
+[Тесты](tests/DynamicIsland.Tests) · [Изменения версий](CHANGELOG.md) · [Исходный HTML страницы проекта](docs/index.html)
+
 ## Сборка для разработчиков
 
-На Windows установите .NET 10 SDK. Запустите из корня:
+На Windows установите .NET 10 SDK и выполните команды из корня репозитория.
 
 ~~~powershell
 dotnet test tests/DynamicIsland.Tests -c Release
 dotnet publish DynamicIsland.csproj -c Release -r win-x64 --self-contained true
 ~~~
 
-Публикация Windows включает звуковой модуль. Сборка модуля обмена файлами описана в [руководстве Blink](tools/BlinkShare/README.md).
+При публикации [проекта One](DynamicIsland.csproj) под Windows собирается и звуковой модуль. Сборка модуля обмена файлами описана в [руководстве Blink](tools/BlinkShare/README.md). Для отладки запустите локальную копию с флагом `--one-preview`, чтобы использовать [отдельный профиль](Services/OneProfile.cs).
 
 ## Приватность и авторство
 
 [Приватность](PRIVACY.md) · [Безопасность](SECURITY.md) · [Сообщить об ошибке](https://github.com/uvi0n/One/issues/new)
 
-One поддерживает [uvi0n](https://github.com/uvi0n). One создан на основе Atoll; оригинальные уведомления об авторских правах сохранены в [LICENSE](LICENSE).
+One поддерживает [uvi0n](https://github.com/uvi0n). Проект основан на Atoll. Оригинальные уведомления об авторских правах сохранены в [лицензии MIT](LICENSE).
+
+Другие проекты автора · [Slot — виджеты рабочего стола](https://github.com/uvi0n/Slot) · [Unmute — для Яндекс Музыки и Spotify Desktop](https://github.com/uvi0n/Unmute) · [Hub — запуск приложений](https://github.com/uvi0n/Hub)
+
+[Telegram @uvi0n](https://t.me/uvi0n) · разработка, Twitch и личное

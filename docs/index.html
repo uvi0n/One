@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a111c">
+  <meta name="description" content="One для Windows 10 и 11. Плеер, микшер, виджеты и быстрые действия у верхнего края экрана. Установщик, примеры и исходный код.">
+  <title>One — островок для Windows</title>
+  <link rel="icon" href="brand/one-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="one.css">
+</head>
+<body id="top">
+  <a class="skip" href="#main">К содержанию</a>
+  <header class="wrap bar">
+    <a class="brand" href="#top"><img src="brand/one-icon.svg" width="42" height="42" alt="">One</a>
+    <nav aria-label="Разделы страницы">
+      <a href="#guide">Возможности</a>
+      <a href="#code">Карта кода</a>
+    </nav>
+    <a class="github" href="https://github.com/uvi0n/One">GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="product">
+      <div>
+        <h1 id="product">Островок<br> <span>для Windows</span></h1>
+        <p class="lead">Управляйте музыкой, меняйте громкость приложений и копируйте текст с экрана. Наведите курсор на полоску вверху экрана, чтобы раскрыть One.</p>
+        <div class="buttons">
+          <a class="download" href="https://github.com/uvi0n/One/releases/download/v2.4.7/One-2.4.7-setup.exe">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>
+            </svg>
+            Скачать One 2.4.7
+          </a>
+          <a class="versions" href="https://github.com/uvi0n/One/releases">Все версии</a>
+        </div>
+        <p class="fine">Windows 10 и 11 x64 · 75,5 МБ · EXE без подписи</p>
+        <a class="changes" href="https://github.com/uvi0n/One/releases/tag/v2.4.7">Что нового в 2.4.7</a>
+      </div>
+
+      <fieldset class="gallery">
+        <legend class="sr">Выберите экран One 2.4.1</legend>
+        <input class="sr" type="radio" name="shot" id="music" checked>
+        <label for="music">Музыка</label>
+        <input class="sr" type="radio" name="shot" id="home">
+        <label for="home">Главная</label>
+        <input class="sr" type="radio" name="shot" id="command">
+        <label for="command">Команды</label>
+        <div class="stage">
+          <a class="music" href="screenshots/music.png">
+            <img src="screenshots/music.png" width="1608" height="993" fetchpriority="high" alt="Увеличить снимок плеера с обложкой, шкалой громкости и текстом песни">
+          </a>
+          <a class="home" href="screenshots/home.png">
+            <img src="screenshots/home.png" width="1312" height="806" alt="Увеличить снимок главной панели с быстрыми действиями, плеером и погодой">
+          </a>
+          <a class="command" href="screenshots/command.png">
+            <img src="screenshots/command.png" width="1296" height="460" alt="Увеличить снимок строки команд с примером запуска таймера на 25 минут">
+          </a>
+        </div>
+        <p class="fine">Снимки One 2.4.1 с тестовыми данными</p>
+      </fieldset>
+    </section>
+
+    <section class="wrap section" id="guide" aria-labelledby="tasks">
+      <div class="intro">
+        <h2 id="tasks">Что умеет One</h2>
+        <img loading="lazy" src="screenshots/compact-music.png" width="734" height="164" alt="В свёрнутом виде One показывает одну строку песни">
+        <p>Если островок скрыт, нажмите <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>I</kbd>. Чтобы настроить элемент в «Ателье», нажмите на него, удерживая <kbd>Alt</kbd>.</p>
+        <h3>Видео One 2.4.1 · MP4</h3>
+        <div class="videos">
+          <a href="https://github.com/uvi0n/One/releases/download/v2.4.1/One.mp4">Короткий ролик · 34 с</a>
+          <a href="https://github.com/uvi0n/One/releases/download/v2.4.1/One-Extended.mp4">Обзор · 1:14</a>
+        </div>
+      </div>
+      <div class="tasks">
+        <details open>
+          <summary>Управлять музыкой и читать текст</summary>
+          <p>Включите трек в совместимом плеере и откройте «Музыку». Здесь можно переключать треки и перематывать песню. Если для неё есть текст с таймингами, One подсветит текущую строку.</p>
+        </details>
+        <details>
+          <summary>Приглушить одно приложение</summary>
+          <p>Откройте «Система» → «Громкость программ» и выберите приложение. Mix уже входит в установщик. Отдельная шкала для наушников доступна при совместимой маршрутизации звука.</p>
+        </details>
+        <details>
+          <summary>Скопировать текст с экрана</summary>
+          <p>На главной панели нажмите «Копировать текст» и выделите область. One распознает надпись средствами Windows. Команда «Очистить текст» убирает форматирование и лишние пробелы из буфера обмена.</p>
+        </details>
+        <details>
+          <summary>Запустить таймер с клавиатуры</summary>
+          <p>Нажмите <kbd>Alt</kbd> + <kbd>Пробел</kbd>, введите <code>таймер 25</code> и нажмите <kbd>Enter</kbd>. Начнётся отсчёт 25 минут. Сочетание для строки команд можно изменить в настройках.</p>
+        </details>
+        <details>
+          <summary>Собрать панель из виджетов</summary>
+          <p>Нажмите на виджет правой кнопкой мыши и выберите «Изменить виджеты…». Добавьте календарь с ближайшей встречей, погоду, заметки или таймер. У некоторых виджетов в том же меню можно выбрать размер.</p>
+        </details>
+        <details>
+          <summary>Поделиться файлом</summary>
+          <p>Перетащите файл на островок и выберите Blink. Обмен начинается после подтверждения. Пока он идёт, скачать файл может любой, у кого есть ссылка. Остановите обмен, когда получатель скачает файл.</p>
+        </details>
+        <details>
+          <summary>Проверить заряд устройств</summary>
+          <p>Откройте «Система» → «Найти больше устройств…» → «Проверить один раз». Встроенный BatteryHub опросит совместимые устройства. Некоторые из них могут ненадолго прервать работу.</p>
+          <a href="https://github.com/uvi0n/One/blob/main/docs/OneWirelessBattery.md">Как работает проверка</a>
+        </details>
+      </div>
+    </section>
+
+    <section class="wrap section" id="code" aria-labelledby="map">
+      <div class="intro">
+        <h2 id="map">Карта кода</h2>
+        <p>One написан на C# и WPF. Приложение запускается из <a href="https://github.com/uvi0n/One/blob/main/Program.cs">Program.cs</a>. Разметка островка находится в <a href="https://github.com/uvi0n/One/blob/main/MainWindow.xaml">MainWindow.xaml</a>.</p>
+        <a href="https://github.com/uvi0n/One#сборка-для-разработчиков">Сборка с .NET 10 SDK</a>
+      </div>
+      <dl>
+        <div>
+          <dt>Музыка</dt>
+          <dd><a href="https://github.com/uvi0n/One/blob/main/MainWindow.Media.cs">Плеер</a> · <a href="https://github.com/uvi0n/One/blob/main/Services/MediaService.cs">Медиасеансы</a> · <a href="https://github.com/uvi0n/One/blob/main/Services/LyricsService.cs">Текст песни</a></dd>
+        </div>
+        <div>
+          <dt>Звук</dt>
+          <dd><a href="https://github.com/uvi0n/One/blob/main/MainWindow.Mixer.cs">Микшер</a> · <a href="https://github.com/uvi0n/One/tree/main/modules/One.MixEngine">Модуль Mix</a></dd>
+        </div>
+        <div>
+          <dt>Экран</dt>
+          <dd><a href="https://github.com/uvi0n/One/blob/main/MainWindow.Actions.cs">Быстрые действия</a> · <a href="https://github.com/uvi0n/One/blob/main/Services/CaptureService.cs">Захват и OCR</a></dd>
+        </div>
+        <div>
+          <dt>Инструменты</dt>
+          <dd><a href="https://github.com/uvi0n/One/blob/main/MainWindow.Widgets.cs">Виджеты</a> · <a href="https://github.com/uvi0n/One/blob/main/MainWindow.Command.cs">Команды</a> · <a href="https://github.com/uvi0n/One/blob/main/Services/TimerService.cs">Таймер</a></dd>
+        </div>
+        <div>
+          <dt>Проверки</dt>
+          <dd><a href="https://github.com/uvi0n/One/tree/main/tests/DynamicIsland.Tests">Тесты</a> · <a href="https://github.com/uvi0n/One/issues/new">Сообщить об ошибке</a></dd>
+        </div>
+      </dl>
+    </section>
+  </main>
+  <footer class="wrap">
+    <nav aria-label="Проекты автора">
+      <a href="https://github.com/uvi0n">uvi0n</a>
+      <a href="https://github.com/uvi0n/Slot">Slot</a>
+      <a href="https://github.com/uvi0n/Unmute">Unmute</a>
+      <a href="https://github.com/uvi0n/Hub">Hub</a>
+    </nav>
+    <nav aria-label="Документы проекта">
+      <a href="https://github.com/uvi0n/One/blob/main/PRIVACY.md">Приватность</a>
+      <a href="https://github.com/uvi0n/One/blob/main/SECURITY.md">Безопасность</a>
+      <a href="https://github.com/uvi0n/One/blob/main/LICENSE">MIT</a>
+    </nav>
+  </footer>
+</body>
+</html>
