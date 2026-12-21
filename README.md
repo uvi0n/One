@@ -9,7 +9,7 @@
 [<img src="docs/brand/releases.svg" width="240" alt="Скачать One 2.4.7 для Windows x64, EXE">](https://github.com/uvi0n/One/releases/download/v2.4.7/One-2.4.7-setup.exe)
 [<img src="docs/brand/download-source.svg" width="200" alt="Скачать исходный код One из ветки main, ZIP">](https://github.com/uvi0n/One/archive/refs/heads/main.zip)
 
-Windows 10 / 11 · x64 · [Что нового в 2.4.7](https://github.com/uvi0n/One/releases/tag/v2.4.7) · [Все версии](https://github.com/uvi0n/One/releases)
+Windows 10 / 11 · x64 · [Сайт One](https://uvi0n.github.io/One/) · [Что нового в 2.4.7](https://github.com/uvi0n/One/releases/tag/v2.4.7) · [Все версии](https://github.com/uvi0n/One/releases)
 
 Видео One 2.4.1 · [Полный обзор · 1:14](https://github.com/uvi0n/One/releases/download/v2.4.1/One-Extended.mp4) · [Короткий ролик · 34 с](https://github.com/uvi0n/One/releases/download/v2.4.1/One.mp4)
 
